@@ -1,0 +1,219 @@
+# =========================
+# 1. 密钥、凭据与真实配置
+# =========================
+.env
+.env.*
+!.env.example
+
+configs/live_trading.yaml
+deploy/quant/real_v13_earn.json
+deploy/quant/real_v13_notify.json
+
+*.pem
+*.key
+*.p12
+*.pfx
+
+# =========================
+# 2. 本地运行态与终端/服务状态
+# =========================
+.vntrader/
+.paper-server/
+.remote-client/
+.remote-quant/
+
+# =========================
+# 3. 数据集、日志与实验产物
+# =========================
+data/
+outputs/
+logs/
+mlruns/
+
+*.sqlite
+*.sqlite3
+*.sqlite-shm
+*.sqlite-wal
+*.db
+*.log
+*.lock
+
+# =========================
+# 4. 策略资产、研究与内部文档
+#    (若决定公开其中某项，注释对应行即可)
+# =========================
+strategies/
+research/
+docs/*
+!docs/assets/
+docs/assets/*
+!docs/assets/readme/
+!docs/assets/readme/*
+design/
+
+# =========================
+# 5. AI Agent / 本地工具目录
+# =========================
+.agent/
+.agents/
+.taste-skill/
+skills/
+.ignore
+
+# =========================
+# 6. Python / Node 依赖与构建缓存
+# =========================
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+dist/
+build/
+.venv/
+venv/
+
+node_modules/
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# =========================
+# 7. 无前端入口的 A 股 / Qlib 因子研究与执行边界源码
+# =========================
+configs/
+src/ai_quant_factors/factors.py
+src/ai_quant_factors/evaluation.py
+src/ai_quant_factors/models.py
+src/ai_quant_factors/execution/
+
+# =========================
+# 8. Beta / 独立实盘策略守护 / Agent 通知旁路（前端无直接入口）
+# =========================
+src/ai_quant_factors/bitget/server/real_v13.py
+src/ai_quant_factors/bitget/server/real_v13_earn.py
+src/ai_quant_factors/bitget/server/real_v13_earn_preflight.py
+src/ai_quant_factors/bitget/server/real_v13_feed.py
+src/ai_quant_factors/bitget/server/real_v13_notify.py
+src/ai_quant_factors/bitget/server/real_v13_progress.py
+src/ai_quant_factors/bitget/server/real_v14.py
+src/ai_quant_factors/bitget/server/trigger_score.py
+src/ai_quant_factors/bitget/server/v14_trigger_score.py
+src/ai_quant_factors/bitget/server/agent_account_analysis.py
+src/ai_quant_factors/bitget/server/agent_real_details.py
+
+deploy/quant/quant-real-v13.service
+deploy/quant/quant-real-v14.service
+deploy/quant/quant-real-v13-notify.service
+deploy/quant/real_v13_readonly.nginx.conf
+deploy/quant/real_v13_earn.example.json
+deploy/quant/real_v13_notify.example.json
+
+# =========================
+# 9. 早期单体本地 Qt 界面与离线探针/未接入前端模块
+# =========================
+src/ai_quant_factors/bitget/ui.py
+src/ai_quant_factors/bitget/web_terminal_host.py
+src/ai_quant_factors/bitget/exchange_workspace.py
+src/ai_quant_factors/bitget/exchange_order.py
+src/ai_quant_factors/bitget/order_preview.py
+src/ai_quant_factors/bitget/account_summary.py
+src/ai_quant_factors/bitget/cached_chart.py
+src/ai_quant_factors/bitget/archive_sync_ui.py
+src/ai_quant_factors/bitget/live_acceptance_ui.py
+src/ai_quant_factors/bitget/margin_probe.py
+src/ai_quant_factors/bitget/margin_probe_ui.py
+src/ai_quant_factors/bitget/remote_research_ui.py
+src/ai_quant_factors/bitget/bar_cache.py
+src/ai_quant_factors/bitget/minute_coverage.py
+src/ai_quant_factors/bitget/orders.py
+src/ai_quant_factors/bitget/strategy.py
+src/ai_quant_factors/bitget/real_equity_reconstruction.py
+
+# =========================
+# 10. 仅保留支撑现有前端与核心服务的最小脚本集合
+#     (诊断、一次性热修发布、行情抓取、策略校验等脚本默认忽略)
+# =========================
+scripts/*
+!scripts/run_configured_gui.py
+!scripts/run_workbench_gui.py
+!scripts/run_quant_gui.py
+!scripts/run_quant_tunnel.py
+!scripts/run_paper_remote_gui.py
+!scripts/run_local_workbench.py
+!scripts/run_paper_server.py
+!scripts/deploy_quant_frontend.py
+
+# =========================
+# 11. 与上述忽略功能/私有策略对应的测试与探针
+# =========================
+# A 股 / Qlib / 执行边界
+tests/test_factors.py
+tests/test_execution_config.py
+tests/test_execution_contracts.py
+
+# Beta / V13 / V14 / Earn / Agent 通知旁路 / 私有策略包
+tests/test_agent_account_analysis.py
+tests/test_agent_real_details.py
+tests/test_agent_trigger_progress.py
+tests/test_btc_v8_adapter.py
+tests/test_btc_v13_adapter.py
+tests/test_btc_v14_adapter.py
+tests/test_tiangong_btc_strategy.py
+tests/test_strategy_packages.py
+tests/test_local_research.py
+tests/test_cta_trigger_progress.py
+tests/test_paper_trigger_nonblocking.py
+tests/test_paper_bar_signal_strategy.py
+tests/test_paper_heartbeat_strategy.py
+tests/test_paper_strategy_recovery.py
+tests/test_hosting_recovery.py
+tests/test_real_v13.py
+tests/test_real_v13_control.py
+tests/test_real_v13_notify.py
+tests/test_real_v13_notify_reliability.py
+tests/test_real_trigger_background.py
+tests/test_trigger_cooldown_display.py
+tests/test_v13_real_earn.py
+tests/test_v14_integration.py
+tests/test_v14_paper.py
+tests/test_real_equity_reconstruction.py
+tests/test_stage4_multi_symbol.py
+
+# 早期单体本地 Qt 界面、离线探针与非核心脚本测试
+tests/native_remote_ui_probe.py
+tests/paper_remote_ui_probe.py
+tests/paper_server_callback_probe.py
+tests/test_altcoin_daily_ranking.py
+tests/test_altcoin_history.py
+tests/test_archive_sync_ui.py
+tests/test_bitget_market_ui.py
+tests/test_bitget_vnpy.py
+tests/test_cache_sync.py
+tests/test_chart_workspace.py
+tests/test_cta_trade_history.py
+tests/test_database_sync.py
+tests/test_download_bitget_kline.py
+tests/test_exchange_appearance_and_settings.py
+tests/test_exchange_data_contracts.py
+tests/test_gui_launcher.py
+tests/test_leverage_display_refresh.py
+tests/test_live_acceptance_ui.py
+tests/test_margin_candle_probe.py
+tests/test_margin_management.py
+tests/test_margin_management_ui.py
+tests/test_margin_ui.py
+tests/test_mtf_btc_walkforward.py
+tests/test_paper_account_analysis.py
+tests/test_paper_margin.py
+tests/test_real_account_analysis.py
+tests/test_realtime_chart.py
+tests/test_remote_research_ui.py
+tests/test_stage1_multi_symbol.py
+tests/test_stage3_multi_symbol.py
+tests/test_terminal_workflow.py
+tests/test_web_terminal_contracts.py

@@ -1,0 +1,21 @@
+{
+  "name": "trade-terminal-motion",
+  "private": true,
+  "scripts": {
+    "build": "esbuild index.tsx --bundle --minify --legal-comments=eof --jsx=automatic --target=chrome130 --outfile=../../src/ai_quant_factors/bitget/web_terminal/terminal-motion.js && tailwindcss -i motion.css -o ../../src/ai_quant_factors/bitget/web_terminal/terminal-motion.css --minify",
+    "typecheck": "tsc --noEmit --strict --skipLibCheck --target es2022 --module esnext --moduleResolution bundler --jsx react-jsx --lib es2022,dom,dom.iterable index.tsx"
+  },
+  "dependencies": {
+    "motion": "12.23.24",
+    "react": "19.2.4",
+    "react-dom": "19.2.4"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "4.1.18",
+    "@types/react": "19.2.7",
+    "@types/react-dom": "19.2.3",
+    "esbuild": "0.25.12",
+    "tailwindcss": "4.1.18",
+    "typescript": "5.9.3"
+  }
+}

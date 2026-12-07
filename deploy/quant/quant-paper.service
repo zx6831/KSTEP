@@ -1,0 +1,40 @@
+[Unit]
+Description=Quant independent PAPER execution server
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=quant-paper
+Group=quant-paper
+WorkingDirectory=/opt/quant-paper/current
+Environment=PYTHONUTF8=1
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONPATH=/opt/quant-paper/current/src:/opt/quant-paper/current
+Environment=HOME=/var/lib/quant-paper/home
+Environment=XDG_CACHE_HOME=/var/cache/quant-paper
+Environment=OPENBLAS_NUM_THREADS=1
+Environment=OMP_NUM_THREADS=1
+ExecStart=/opt/quant-paper/venv/bin/python -m ai_quant_factors.bitget.server.processes --data-root /var/lib/quant-paper --archive /var/lib/quant-paper/archive/public_candles.sqlite --port 8765 --core-port 8766
+Restart=no
+KillMode=mixed
+TimeoutStopSec=45
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/quant-paper /var/cache/quant-paper
+CacheDirectory=quant-paper
+MemoryHigh=1500M
+MemoryMax=2000M
+MemorySwapMax=512M
+OOMScoreAdjust=-200
+TasksMax=256
+LimitNOFILE=8192
+LogRateLimitIntervalSec=30s
+LogRateLimitBurst=200
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,101 @@
+/* Body and chart palette from the supplied CTA backtest v3 light theme. */
+html[data-theme="light"]{
+      --bg:#f7f9fa; --surface:#ecf0f2; --panel:#ffffff; --surface-hover:#f3f7f8;
+      --stroke:#d7e1e6; --stroke-soft:#e5ecef; --stroke-strong:#bbcbd2;
+      --text:#171a20; --text2:#334850; --muted:#5d6b72; --subtle:#76868f;
+      --accent:var(--kstep-primary); --accent-hover:var(--kstep-primary-hover); --accent-ink:var(--kstep-primary-ink);
+      --accent-pale:var(--kstep-selection); --accent-line:#b5ddd4;
+      --green:var(--kstep-up); --red:var(--kstep-down); --positive:var(--kstep-up); --negative:var(--kstep-down);
+      --positive-pale:var(--kstep-bid-wash); --negative-pale:var(--kstep-ask-wash);
+      --control:#ffffff; --button-secondary:#ffffff; --button-secondary-hover:#f1f6f8;
+      --nav-muted:#526174; --card-highlight:#eef8f6;
+      --status-text:#007f69; --status-bg:#e8f6f3; --status-border:#b5ddd4;
+      --label-active:#007f69; --label-disabled:#8a9aa2;
+      --tooltip-bg:#ffffff; --tooltip-border:#cbd8de; --tooltip-ink:#171a20;
+      --table-head:#f2f5f7; --table-hover:#f5f9fa;
+      --plot-grid:#dee4ec; --plot-grid-x:#edf0f4; --plot-zero:#a1b2bc;
+      --axis-label:#526174; --axis-disabled:#96a4ac; --axis-active:#007f69;
+      --crosshair:#697586; --oos-fill:#007f69; --oos-line:#8eb6ac; --oos-text:#007f69;
+      --bar-win:var(--kstep-candle-up); --bar-loss:var(--kstep-candle-down); --bar-zero:#c1cdd3; --bar-hover:#526174;
+      --shadow-card:0 1px 2px rgba(0,0,0,.04);
+      --shadow-pop:0 8px 24px rgba(0,0,0,.08);
+      color-scheme:light;
+    }
+
+html[data-theme="light"] .page-description, html[data-theme="light"] .section-kicker h2, html[data-theme="light"] .section-kicker .muted-note {color:var(--muted)}
+html[data-theme="light"] .btn {border-color:var(--stroke)}
+html[data-theme="light"] .btn-outline {background:var(--button-secondary);color:var(--text2)}
+html[data-theme="light"] .btn-outline:hover {background:var(--button-secondary-hover);border-color:var(--stroke-strong)}
+html[data-theme="light"] .btn-primary {background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+html[data-theme="light"] .btn-primary:hover {background:var(--accent-hover);border-color:var(--accent-hover);color:var(--kstep-primary-hover-ink)}
+html[data-theme="light"] .metric-card, html[data-theme="light"] .panel {background:var(--panel);border-color:var(--stroke);box-shadow:var(--shadow-card)}
+html[data-theme="light"] .metric-card:hover {border-color:var(--stroke-strong)}
+html[data-theme="light"] .metric-card.feature {background:var(--card-highlight);border-color:var(--accent-line)}
+html[data-theme="light"] .metric-top, html[data-theme="light"] .metric-foot, html[data-theme="light"] .metric-top .icon, html[data-theme="light"] .panel-sub, html[data-theme="light"] .panel .small-tag {color:var(--muted)}
+html[data-theme="light"] .metric-value {color:var(--text)}
+html[data-theme="light"] .metric-value.positive {color:var(--positive)}
+html[data-theme="light"] .panel-heading h2 {color:var(--text)}
+html[data-theme="light"] .segmented {background:var(--surface);border-color:var(--stroke)}
+html[data-theme="light"] .segmented button {color:var(--muted)}
+html[data-theme="light"] .segmented button.active {background:var(--kstep-selection);color:var(--kstep-selection-ink);box-shadow:none}
+html[data-theme="light"] .segmented button:hover:not(.active) {background:var(--surface-hover);color:var(--text)}
+html[data-theme="light"] .series-switch {background:var(--control);border-color:var(--stroke);color:var(--muted)}
+html[data-theme="light"] .series-switch:hover {background:var(--surface-hover);border-color:var(--stroke-strong);color:var(--text)}
+html[data-theme="light"] .series-switch.active {background:var(--accent-pale);border-color:var(--accent-line);color:var(--text)}
+html[data-theme="light"] .series-switch[data-series="drawdown"].active {background:var(--negative-pale);border-color:var(--bar-loss);color:var(--text)}
+html[data-theme="light"] .swatch.equity, html[data-theme="light"] .legend-dot {background:var(--plot-equity)}
+html[data-theme="light"] .swatch.drawdown, html[data-theme="light"] .legend-dot.negative {background:var(--plot-drawdown)}
+html[data-theme="light"] .chart-legend, html[data-theme="light"] .legend-aside, html[data-theme="light"] .chart-lower-main, html[data-theme="light"] .chart-lower-tail {color:var(--muted)}
+html[data-theme="light"] .chart-tooltip, html[data-theme="light"] .pnl-tooltip {background:var(--tooltip-bg);border-color:var(--tooltip-border);color:var(--tooltip-ink);box-shadow:var(--shadow-pop)}
+html[data-theme="light"] .chart-tooltip strong, html[data-theme="light"] .tooltip-line b, html[data-theme="light"] .chart-lower-main strong {color:var(--text)}
+html[data-theme="light"] .tooltip-line {color:var(--muted)}
+html[data-theme="light"] .tooltip-line.minor {color:var(--muted)}
+html[data-theme="light"] .tooltip-dot.green {background:var(--plot-equity)}
+html[data-theme="light"] .tooltip-dot.red {background:var(--plot-drawdown)}
+html[data-theme="light"] .green-ink {color:var(--positive)!important}
+html[data-theme="light"] .red-ink {color:var(--negative)!important}
+html[data-theme="light"] .chart-lower, html[data-theme="light"] .pnl-footer, html[data-theme="light"] .table-footer {border-top-color:var(--stroke-soft);background:var(--panel)}
+html[data-theme="light"] .params-panel .small-tag {border-color:var(--accent-line);color:var(--accent)}
+html[data-theme="light"] .form-field label {color:var(--text2)}
+html[data-theme="light"] .field-control {background:var(--control);border-color:var(--stroke);color:var(--text);color-scheme:inherit}
+html[data-theme="light"] .field-control:focus {background:var(--control);border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-pale)}
+html[data-theme="light"] .field-control:hover {border-color:var(--stroke-strong)}
+html[data-theme="light"] .field-control::-webkit-calendar-picker-indicator {filter:none;opacity:.85}
+html[data-theme="light"] .date-field {color-scheme:inherit}
+html[data-theme="light"] select.field-control {background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2361747b' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 9px center}
+html[data-theme="light"] .inline-unit span {color:var(--muted)}
+html[data-theme="light"] .cost-details {background:var(--surface-hover);border-color:var(--stroke)}
+html[data-theme="light"] .cost-toggle {color:var(--text2)}
+html[data-theme="light"] .cost-toggle:hover {background:var(--surface)}
+html[data-theme="light"] .cost-label .icon, html[data-theme="light"] .cost-optional, html[data-theme="light"] .cost-chevron {color:var(--muted)}
+html[data-theme="light"] .cost-inner {border-top-color:var(--stroke)}
+html[data-theme="light"] .config-state {color:var(--muted)}
+html[data-theme="light"] .config-state-dot {background:var(--positive)}
+html[data-theme="light"] .config-state.modified {color:var(--positive)}
+html[data-theme="light"] .config-state.modified .config-state-dot {background:var(--positive)}
+html[data-theme="light"] .year-label {color:var(--text2)}
+html[data-theme="light"] .year-track {background:var(--surface)}
+html[data-theme="light"] .year-track .bar {background:var(--bar-win)}
+html[data-theme="light"] .year-track .bar.loss {background:var(--bar-loss)}
+html[data-theme="light"] .year-track:after {background:var(--stroke-strong)}
+html[data-theme="light"] .year-return.plus {color:var(--positive)}
+html[data-theme="light"] .year-return.minus {color:var(--negative)}
+html[data-theme="light"] .year-split em {background:var(--surface-hover);border-color:var(--stroke);color:var(--muted)}
+html[data-theme="light"] .year-split em.train {background:var(--accent-pale);border-color:var(--accent-line);color:var(--axis-active)}
+html[data-theme="light"] .year-split em.validation {background:var(--surface);border-color:var(--stroke);color:var(--text2)}
+html[data-theme="light"] .annual-footnote, html[data-theme="light"] .pnl-footer {color:var(--muted)}
+html[data-theme="light"] .pnl-legend i {background:var(--bar-win)}
+html[data-theme="light"] .pnl-legend i:nth-child(2) {background:var(--bar-loss)}
+html[data-theme="light"] .filter-btn {background:var(--control);border-color:var(--stroke);color:var(--muted)}
+html[data-theme="light"] .filter-btn:hover {border-color:var(--stroke-strong);background:var(--surface-hover);color:var(--text)}
+html[data-theme="light"] .filter-btn.active {border-color:var(--accent-line);color:var(--accent);background:var(--accent-pale)}
+html[data-theme="light"] table, html[data-theme="light"] td {color:var(--text2)}
+html[data-theme="light"] th {background:var(--table-head);color:var(--muted);border-top-color:var(--stroke-soft);border-bottom-color:var(--stroke)}
+html[data-theme="light"] td {border-bottom-color:var(--stroke-soft)}
+html[data-theme="light"] tbody tr:hover {background:var(--table-hover)}
+html[data-theme="light"] .side-long, html[data-theme="light"] .pnl-plus {color:var(--positive)}
+html[data-theme="light"] .side-short, html[data-theme="light"] .pnl-minus {color:var(--negative)}
+html[data-theme="light"] .table-footer, html[data-theme="light"] .fineprint, html[data-theme="light"] .fineprint .version {color:var(--muted)}
+html[data-theme="light"] .fineprint strong {color:var(--text2)}
+html[data-theme="light"] .page-number {color:var(--accent);background:var(--accent-pale);border-color:var(--accent-line)}
+html[data-theme="light"] .toast {background:var(--tooltip-bg);border-color:var(--tooltip-border);color:var(--text);box-shadow:var(--shadow-pop)}

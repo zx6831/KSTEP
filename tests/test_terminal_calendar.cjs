@@ -1,0 +1,33 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const code=fs.readFileSync('src/ai_quant_factors/bitget/web_terminal/terminal.js','utf8').split("$('orderForm').addEventListener")[0];
+class Observer {observe(){}}
+const context=vm.createContext({URLSearchParams,location:{search:''},ResizeObserver:Observer,IntersectionObserver:Observer,
+ document:{getElementById:()=>({querySelectorAll:()=>[]}),querySelector:()=>null,querySelectorAll:()=>[]}});
+vm.runInContext(code,context);
+const run=expression=>vm.runInContext(expression,context);
+assert.equal(run("formatStamp('2026-11-15T17:39:37.123+00:00')"),'2026-11-16 01:39:37');
+assert.equal(run("formatStamp('invalid')"),'—');
+assert.equal(run("dateParts(Date.parse('2026-12-31T16:00:00Z')/1000).year"),2027);
+const make=(start,count,step)=>Array.from({length:count},(_,i)=>({time:Date.parse(start)/1000+i*step}));
+context.candles=make('2026-12-30T16:00:00Z',24,14400);
+context.axis=run("calendarTicks(candles,'4h',1280)");
+assert(context.axis.some(t=>t.kind==='year'&&t.label==='2027年'));
+assert(context.axis.every(t=>!t.label.includes(':')));
+context.candles=make('2026-10-28T16:00:00Z',75,86400);
+context.axis=run("calendarTicks(candles,'1d',1800)");
+assert(context.axis.some(t=>t.kind==='month'&&t.label==='11月'));
+assert(context.axis.some(t=>t.kind==='month'&&t.label==='12月'));
+assert(context.axis.some(t=>t.kind==='year'&&t.label==='2027年'));
+assert(context.axis.every(t=>!t.label.includes(':')));
+context.candles=make('2026-11-14T12:00:00Z',144,900);
+context.axis=run("calendarTicks(candles,'15m',1280)");
+assert(context.axis.some(t=>t.kind==='day'));
+assert(context.axis.some(t=>t.kind==='time'));
+assert.equal(run("sizedQuantity(.009,35,'.001')"),'0.003');
+assert.equal(run("sizedQuantity(1000,100,'100')"),'1000');
+assert.equal(run("sizedQuantity(.009,0,'.001')"),'0');
+assert.equal(run("sizedQuantity(.0001,100,'.001',true)"),'0.0001');
+assert.equal(run("sizedQuantity(.0001,100,'.001',false)"),'0');
+assert.equal(run("sizedQuantity(.0001,50,'.001',true)"),'0');
+assert.equal(run("sizedQuantity(.0015,100,'.001',true)"),'0.0015');
+console.log('TERMINAL_CALENDAR_OK');

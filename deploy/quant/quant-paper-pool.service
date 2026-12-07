@@ -1,0 +1,33 @@
+[Unit]
+Description=Independent PAPER account cores
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=quant-paper
+Group=quant-paper
+WorkingDirectory=/opt/quant-paper/paper-pool-current
+Environment=PYTHONUTF8=1
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONPATH=/opt/quant-paper/paper-pool-current/src:/opt/quant-paper/paper-pool-current
+Environment=HOME=/var/lib/quant-paper/home
+Environment=OPENBLAS_NUM_THREADS=1
+ExecStart=/opt/quant-paper/venv/bin/python -m ai_quant_factors.bitget.server.paper_pool --data-root /var/lib/quant-paper
+Restart=always
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/quant-paper
+MemoryHigh=768M
+MemoryMax=1536M
+TasksMax=192
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

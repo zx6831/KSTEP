@@ -1,0 +1,844 @@
+/* KSTEP Unified Skeleton System — layout-matched bones with a single tilted translucent linear sheen */
+:root {
+  --skeleton-bg: #ffffff;
+  --skeleton-base: #e8ecf2;
+  --skeleton-soft: #f1f4f8;
+  --skeleton-strong: #dee4ec;
+  --skeleton-line: #ebeff4;
+  --skeleton-sheen: rgba(255, 255, 255, 0.72);
+}
+
+html[data-theme="dark"] {
+  --skeleton-bg: #131820;
+  --skeleton-base: #202936;
+  --skeleton-soft: #1a222d;
+  --skeleton-strong: #283344;
+  --skeleton-line: #232d3b;
+  --skeleton-sheen: rgba(255, 255, 255, 0.11);
+}
+
+.shimmer-skeleton,
+.shimmer-skeleton *,
+.shimmer-skeleton--terminal,
+.shimmer-skeleton--terminal * {
+  box-sizing: border-box;
+}
+
+/* Shared bone primitives */
+.sk-bone {
+  display: block;
+  border-radius: 5px;
+  background: var(--skeleton-base);
+  flex-shrink: 0;
+}
+.sk-bone--soft { background: var(--skeleton-soft); }
+.sk-bone--strong { background: var(--skeleton-strong); }
+.sk-bone--pill { border-radius: 999px; }
+.sk-bone--circle { border-radius: 50%; }
+.sk-spacer { flex: 1; min-width: 0; }
+
+/* Standalone shimmer surface (calendar, charts, data rows, replay) */
+.shimmer-skeleton {
+  position: relative;
+  overflow: hidden;
+  border-radius: 6px;
+  background-color: var(--skeleton-bg);
+  contain: paint;
+}
+.shimmer-skeleton--bar {
+  background-color: var(--skeleton-base);
+}
+.shimmer-skeleton[hidden],
+.shimmer-skeleton--terminal[hidden],
+#pnlWidget[hidden] {
+  display: none !important;
+}
+
+.shimmer-skeleton::after,
+.shimmer-skeleton--terminal::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  background: linear-gradient(
+    108deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0) 34%,
+    var(--skeleton-sheen) 50%,
+    rgba(255, 255, 255, 0) 66%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  transform: translate3d(-100%, 0, 0);
+  will-change: transform;
+  animation: skeleton-shimmer 1.85s linear infinite;
+}
+
+@keyframes skeleton-shimmer {
+  0% { transform: translate3d(-100%, 0, 0); }
+  100% { transform: translate3d(100%, 0, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shimmer-skeleton::after,
+  .shimmer-skeleton--terminal::after {
+    animation: none;
+    display: none;
+  }
+}
+
+/* ============================================================================
+   1. Home Terminal Skeleton (54px topnav + multi-coin table + 242px bottom + 312px rail)
+   ============================================================================ */
+.shimmer-skeleton--terminal {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  background: var(--skeleton-bg);
+  display: grid;
+  grid-template-rows: 54px minmax(0, 1fr);
+  overflow: hidden;
+  contain: strict;
+}
+
+/* Top navigation bar (54px) */
+.terminal-skeleton-nav {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--skeleton-line);
+}
+.sk-brand-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: 12px;
+}
+.sk-brand-mark { width: 24px; height: 24px; border-radius: 6px; }
+.sk-brand-text { width: 84px; height: 14px; border-radius: 4px; }
+.sk-nav-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 22px;
+}
+.sk-nav-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.sk-nav-ic { width: 14px; height: 14px; border-radius: 4px; }
+.sk-nav-lb { width: 42px; height: 11px; border-radius: 4px; }
+.sk-nav-lb--wide { width: 58px; }
+.sk-nav-theme { width: 34px; height: 34px; }
+.sk-nav-pill { width: 108px; height: 32px; }
+
+/* Workspace body: market column + 312px right rail */
+.terminal-skeleton-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 312px;
+  min-height: 0;
+  overflow: hidden;
+}
+.terminal-skeleton-market {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) 242px;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Multi-coin markets table skeleton */
+.terminal-skeleton-markets {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.sk-markets-toolbar {
+  height: 62px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 0 28px;
+  border-bottom: 1px solid var(--skeleton-line);
+  flex-shrink: 0;
+}
+.sk-seg-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--skeleton-soft);
+}
+.sk-seg-tab-active { width: 64px; height: 30px; border-radius: 6px; }
+.sk-seg-tab-idle { width: 56px; height: 30px; border-radius: 6px; background: transparent; }
+.sk-search-icon { width: 34px; height: 34px; }
+
+.sk-markets-table {
+  flex: 1;
+  min-height: 0;
+  padding: 0 20px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.sk-markets-head,
+.sk-markets-row {
+  display: grid;
+  grid-template-columns: 23% 11.5% 9.5% 11% 11% 9% 12.5% 12.5%;
+  align-items: center;
+}
+.sk-markets-head {
+  height: 40px;
+  border-bottom: 1px solid var(--skeleton-line);
+  flex-shrink: 0;
+}
+.sk-markets-head .sk-cell { padding: 0 14px; display: flex; justify-content: flex-end; }
+.sk-markets-head .sk-cell:first-child { justify-content: flex-start; padding-left: 18px; }
+.sk-markets-head .sk-cell--center { justify-content: center; }
+.sk-markets-head .sk-cell:last-child { padding-right: 18px; }
+.sk-th { height: 10px; border-radius: 3px; }
+
+.sk-markets-row {
+  height: 58px;
+  border-bottom: 1px solid var(--skeleton-line);
+  flex-shrink: 0;
+}
+.sk-markets-row .sk-cell { padding: 0 14px; display: flex; justify-content: flex-end; align-items: center; }
+.sk-markets-row .sk-cell:first-child { justify-content: flex-start; gap: 10px; padding-left: 18px; }
+.sk-markets-row .sk-cell--center { justify-content: center; }
+.sk-markets-row .sk-cell:last-child { padding-right: 18px; }
+
+.sk-star { width: 14px; height: 14px; border-radius: 4px; }
+.sk-coin { width: 28px; height: 28px; }
+.sk-sym { width: 74px; height: 13px; border-radius: 4px; }
+.sk-sym--short { width: 62px; }
+.sk-sym--long { width: 88px; }
+.sk-tag { width: 32px; height: 18px; border-radius: 4px; }
+.sk-num { width: 66px; height: 12px; border-radius: 4px; }
+.sk-num--sm { width: 50px; }
+.sk-num--md { width: 58px; }
+.sk-spark-line {
+  width: 82px;
+  height: 22px;
+  border-radius: 5px;
+  background: var(--skeleton-soft);
+  position: relative;
+  overflow: hidden;
+}
+.sk-spark-line::before {
+  content: "";
+  position: absolute;
+  inset: 5px 4px;
+  border-radius: 4px;
+  background: linear-gradient(168deg, transparent 36%, var(--skeleton-strong) 48%, var(--skeleton-strong) 54%, transparent 66%);
+}
+.sk-action-pill { width: 76px; height: 28px; }
+
+/* Bottom positions panel (242px) */
+.terminal-skeleton-bottom {
+  border-top: 1px solid var(--skeleton-line);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.sk-bottom-tabs {
+  height: 43px;
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  padding: 0 18px;
+  border-bottom: 1px solid var(--skeleton-line);
+  flex-shrink: 0;
+}
+.sk-tab-stub { height: 11px; border-radius: 4px; }
+.sk-filter-stub { width: 92px; height: 11px; border-radius: 4px; }
+
+.sk-pos-head,
+.sk-pos-row {
+  display: grid;
+  grid-template-columns: 18% 9% 10% 12% 12% 10% 10% 9% 10%;
+  align-items: center;
+  padding: 0 14px;
+}
+.sk-pos-head {
+  height: 32px;
+  border-bottom: 1px solid var(--skeleton-line);
+  flex-shrink: 0;
+}
+.sk-pos-row {
+  height: 52px;
+  border-bottom: 1px solid var(--skeleton-line);
+  flex-shrink: 0;
+}
+.sk-pos-head > div,
+.sk-pos-row > div { display: flex; justify-content: flex-end; align-items: center; gap: 6px; }
+.sk-pos-head > div:first-child,
+.sk-pos-row > div:first-child { justify-content: flex-start; flex-direction: column; align-items: flex-start; gap: 6px; }
+.sk-pos-btn { width: 36px; height: 22px; border-radius: 4px; }
+
+/* Right rail (312px trade + account) */
+.terminal-skeleton-rail {
+  border-left: 1px solid var(--skeleton-line);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.sk-rail-header {
+  height: 49px;
+  padding: 0 19px;
+  border-bottom: 1px solid var(--skeleton-line);
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  flex-shrink: 0;
+}
+.sk-rail-form {
+  padding: 16px 19px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  flex-shrink: 0;
+}
+.sk-rail-kv {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.sk-rail-seg {
+  height: 37px;
+  padding: 3px;
+  border-radius: 6px;
+  background: var(--skeleton-soft);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+.sk-rail-seg-active { height: 100%; border-radius: 4px; }
+.sk-rail-2col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.sk-rail-scope { height: 31px; border-radius: 5px; }
+.sk-rail-field { height: 42px; border-radius: 6px; }
+.sk-rail-slider {
+  height: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: relative;
+  margin: 4px 2px;
+}
+.sk-rail-slider::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--skeleton-line);
+}
+.sk-rail-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--skeleton-strong); position: relative; z-index: 1; }
+.sk-rail-cta { height: 46px; }
+
+.sk-rail-account {
+  margin-top: auto;
+  border-top: 1px solid var(--skeleton-line);
+  padding: 15px 19px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+.sk-rail-equity { width: 138px; height: 24px; border-radius: 5px; }
+
+/* ============================================================================
+   2. Fullscreen K-line Chart Skeleton (html[data-page="chart-only"])
+   ============================================================================ */
+.sk-chart-title,
+.sk-chart-price,
+.terminal-skeleton-chart { display: none; }
+
+html[data-page="chart-only"] .sk-brand-group,
+html[data-page="chart-only"] .sk-nav-group,
+html[data-page="chart-only"] .terminal-skeleton-workspace { display: none; }
+
+html[data-page="chart-only"] .sk-chart-title { display: block; width: 116px; height: 16px; }
+html[data-page="chart-only"] .sk-chart-price { display: block; width: 88px; height: 18px; }
+
+html[data-page="chart-only"] .terminal-skeleton-chart {
+  display: grid;
+  grid-template-rows: 42px 29px minmax(0, 1fr) 30px;
+  min-height: 0;
+  overflow: hidden;
+}
+.terminal-skeleton-chart-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--skeleton-line);
+}
+.sk-period { width: 32px; height: 24px; border-radius: 4px; }
+.sk-chart-tool { width: 46px; height: 14px; border-radius: 4px; }
+.terminal-skeleton-chart-ohlc {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 14px;
+}
+.sk-ohlc-line { width: min(360px, 60%); height: 10px; border-radius: 4px; }
+.terminal-skeleton-chart-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 65px;
+  min-height: 0;
+  overflow: hidden;
+}
+.terminal-skeleton-chart-plot {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) 22% 24px;
+  padding: 12px 12px 0;
+  gap: 8px;
+  border-right: 1px solid var(--skeleton-line);
+  min-height: 0;
+}
+.sk-kline-plot {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 12px;
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0 calc(25% - 1px),
+    var(--skeleton-line) calc(25% - 1px) 25%
+  );
+}
+.sk-candle {
+  flex: 1;
+  max-width: 12px;
+  border-radius: 3px;
+  background: var(--skeleton-base);
+  align-self: flex-start;
+}
+.sk-volume-plot {
+  border-top: 1px solid var(--skeleton-line);
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px 4px;
+}
+.sk-vol-bar {
+  flex: 1;
+  max-width: 12px;
+  border-radius: 2px 2px 0 0;
+  background: var(--skeleton-soft);
+}
+.terminal-skeleton-chart-xaxis {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 18px;
+}
+.sk-axis-tick { width: 44px; height: 9px; border-radius: 3px; }
+.terminal-skeleton-chart-yaxis {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 18px 10px 36px;
+}
+.sk-axis-label { width: 100%; height: 10px; border-radius: 3px; }
+.terminal-skeleton-chart-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 14px;
+  border-top: 1px solid var(--skeleton-line);
+}
+.sk-footer-left { width: 138px; height: 10px; }
+.sk-footer-mid { width: 72px; height: 10px; }
+.sk-footer-right { width: 80px; height: 10px; }
+
+/* Expanded market workspace, bounded by the real ticker, chart grid and records panel. */
+html:not([data-page="chart-only"]) .market-column {
+  --sk-ticker-gap: 22px;
+  --sk-ticker-inset: 20px;
+  --ticker-control-space: calc(var(--sk-ticker-inset) + 106px);
+}
+#chartViewSkeleton {
+  position: absolute;
+  inset: 0 0 var(--market-records-height) 0;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--book);
+  grid-template-rows: var(--market-ticker-height) minmax(0, 1fr);
+  border-radius: 0;
+  pointer-events: none;
+}
+/* Keep the collapse control in the same visible position while the stats load. */
+html:not([data-page="chart-only"]) .market-column > .ticker {
+  position: relative;
+}
+.market-column:has(> #chartViewSkeleton:not([hidden])) > .ticker {
+  contain: style;
+}
+html:not([data-page="chart-only"]) .market-column > .ticker > #viewToggle {
+  position: absolute;
+  z-index: 3;
+  top: 50%;
+  right: var(--sk-ticker-inset);
+  transform: translateY(-50%);
+}
+.market-column:has(> #chartViewSkeleton:not([hidden])) :is(.ticker > :not(#viewToggle), .market-upper, .book) {
+  visibility: hidden;
+}
+html:not([data-page="chart-only"]) .market-column > .ticker::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: var(--ticker-control-space);
+  background: linear-gradient(to right, transparent, var(--bg) 16px);
+  pointer-events: none;
+}
+
+#chartViewSkeleton .sk-bone { width: var(--bone-width, auto); border-radius: 3px; }
+#chartViewSkeleton .sk-bone--pill { border-radius: 999px; }
+#chartViewSkeleton .sk-bone--circle { border-radius: 50%; }
+.sk-workspace-ticker {
+  display: flex;
+  position: relative;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: var(--sk-ticker-gap);
+  padding: 0 var(--sk-ticker-inset);
+  border-bottom: 1px solid var(--skeleton-line);
+  overflow: hidden;
+}
+.sk-workspace-ticker::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 1px auto;
+  width: var(--ticker-control-space);
+  background: linear-gradient(to right, transparent, var(--skeleton-bg) 16px);
+}
+.sk-workspace-pair {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 148px;
+}
+.sk-workspace-coin { --bone-width: 29px; height: 29px; }
+.sk-workspace-instrument, .sk-workspace-last, .sk-workspace-metric { display: grid; gap: 5px; }
+.sk-workspace-instrument .sk-bone { height: 16px; }
+.sk-workspace-instrument .sk-bone:first-child { height: 18px; }
+.sk-workspace-last { min-width: 176px; }
+.sk-workspace-last .sk-bone { height: 16px; }
+.sk-workspace-last .sk-bone:first-child { height: 26px; }
+.sk-workspace-metric { min-width: 96px; }
+.sk-workspace-metric .sk-bone { height: 14px; }
+.sk-workspace-metric .sk-bone:first-child { height: 11px; }
+.sk-workspace-turnover { min-width: 112px; }
+.sk-workspace-funding { min-width: 132px; }
+
+.sk-workspace-chart, .sk-workspace-book { display: grid; min-width: 0; min-height: 0; overflow: hidden; }
+.sk-workspace-chart {
+  grid-template-rows: 42px 29px minmax(0, 1fr) 30px;
+  border-right: 1px solid var(--skeleton-line);
+}
+.sk-workspace-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 5px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--skeleton-line);
+}
+.sk-workspace-periods, .sk-workspace-tools { display: flex; align-items: center; gap: 3px; }
+.sk-workspace-toolbar .sk-bone { height: 22px; }
+.sk-workspace-ohlc {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 14px;
+  background: var(--skeleton-soft);
+  overflow: hidden;
+}
+.sk-workspace-ohlc .sk-bone { height: 12px; }
+.sk-workspace-canvas {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 65px;
+  grid-template-rows: minmax(0, 1fr) 22px;
+  min-height: 0;
+  padding-left: 11px;
+}
+.sk-workspace-plot { display: block; width: 100%; height: 100%; }
+.sk-workspace-plot .grid-line { stroke: var(--skeleton-line); stroke-width: 1; stroke-dasharray: 2 3; }
+.sk-workspace-plot .ma-silhouette { fill: none; stroke: var(--skeleton-strong); stroke-width: 1.5; opacity: .65; }
+.sk-workspace-plot .candle-body { fill: var(--skeleton-base); }
+.sk-workspace-plot .candle-wick { stroke: var(--skeleton-strong); stroke-width: 1; }
+.sk-workspace-plot .volume-bar { fill: var(--skeleton-strong); opacity: .45; }
+.sk-workspace-price-axis {
+  grid-row: 1 / -1;
+  grid-column: 2;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 10px 8px 32px;
+  border-left: 1px solid var(--skeleton-line);
+  background: var(--skeleton-soft);
+}
+.sk-workspace-price-axis .sk-bone { height: 11px; max-width: 100%; }
+.sk-workspace-time-axis, .sk-workspace-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-top: 1px solid var(--skeleton-line);
+}
+.sk-workspace-time-axis { padding: 0 8px; }
+.sk-workspace-time-axis .sk-bone { --bone-width: min(38px, 12%); height: 10px; }
+.sk-workspace-footer { padding: 0 14px; background: var(--skeleton-soft); }
+.sk-workspace-footer .sk-bone { height: 10px; }
+
+.sk-workspace-book { grid-template-rows: 42px 29px minmax(0, 1fr) 44px minmax(0, 1fr) 30px; }
+.sk-workspace-book-header {
+  display: flex;
+  align-items: center;
+  padding: 0 14px;
+  font-size: 13px;
+  font-weight: 600;
+  border-bottom: 1px solid var(--skeleton-line);
+}
+.sk-workspace-book-header span { position: relative; display: flex; height: 100%; align-items: center; }
+.sk-workspace-book-header span::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  width: 20px;
+  height: 2px;
+  background: var(--skeleton-strong);
+}
+.sk-workspace-book-labels, .sk-workspace-depth-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: center;
+  justify-items: end;
+  gap: 4px;
+}
+.sk-workspace-book-labels {
+  padding: 0 13px;
+  border-bottom: 1px solid var(--skeleton-line);
+  background: var(--skeleton-soft);
+}
+.sk-workspace-depth { display: grid; grid-template-rows: repeat(5, minmax(0, 1fr)); padding: 0 12px; }
+.sk-workspace-depth-row .sk-bone:first-child { --bone-width: 54px; }
+.sk-workspace-book-labels .sk-bone:first-child, .sk-workspace-depth-row .sk-bone:first-child { justify-self: start; }
+.sk-workspace-book .sk-bone { height: 11px; max-width: 100%; }
+.sk-workspace-mid, .sk-workspace-ratio { display: flex; align-items: center; gap: 8px; padding: 0 13px; }
+.sk-workspace-mid {
+  border-block: 1px solid var(--skeleton-line);
+  background: var(--skeleton-soft);
+}
+.sk-workspace-mid .sk-bone:first-child { height: 18px; }
+.sk-workspace-mid .sk-bone:last-child { margin-left: auto; }
+.sk-workspace-ratio { border-top: 1px solid var(--skeleton-line); }
+.sk-workspace-ratio-track {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(to right, var(--skeleton-strong) 54%, var(--skeleton-line) 54%);
+}
+
+@media (max-width: 1350px) {
+  html:not([data-page="chart-only"]) .market-column {
+    --sk-ticker-gap: 17px;
+    --sk-ticker-inset: 17px;
+  }
+  .sk-workspace-funding { display: none; }
+}
+
+/* ============================================================================
+   3. Standalone Chart Skeleton (#accountChartLoading, #reportLoading)
+   ============================================================================ */
+.shimmer-skeleton--chart {
+  width: 100%;
+  height: 100%;
+  min-height: 220px;
+  padding: 16px 18px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.sk-chart-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.sk-chart-body {
+  flex: 1;
+  min-height: 140px;
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  gap: 10px;
+  align-items: stretch;
+}
+.sk-chart-axis-col {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 6px 0;
+}
+.sk-chart-canvas {
+  position: relative;
+  border-radius: 6px;
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0 calc(25% - 1px),
+    var(--skeleton-line) calc(25% - 1px) 25%
+  );
+  overflow: hidden;
+}
+.sk-chart-wave {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 12%;
+  height: 52%;
+  background: linear-gradient(to bottom, var(--skeleton-base), transparent 95%);
+  clip-path: polygon(
+    0% 78%, 10% 64%, 20% 70%, 32% 48%, 44% 55%,
+    56% 32%, 68% 38%, 78% 18%, 90% 24%, 100% 10%,
+    100% 100%, 0% 100%
+  );
+  opacity: 0.72;
+}
+.sk-chart-xaxis {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 54px;
+}
+
+/* ============================================================================
+   4. PnL Calendar Skeleton (#calendarLoading)
+   ============================================================================ */
+.shimmer-skeleton--calendar {
+  width: 100%;
+  height: 100%;
+  min-height: 360px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.sk-cal-top {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  height: 32px;
+}
+.sk-cal-legend {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+}
+.sk-cal-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+}
+.sk-cal-weekdays .sk-bone {
+  height: 10px;
+  width: 60%;
+  margin: 0 auto;
+}
+.sk-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+}
+.sk-cal-cell {
+  height: 44px;
+  border-radius: 7px;
+  background: var(--skeleton-soft);
+  padding: 7px 6px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.sk-cal-summary {
+  margin-top: auto;
+  border-top: 1px solid var(--skeleton-line);
+  padding-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* ============================================================================
+   5. Generic Rows / Data Management Table Skeletons
+   ============================================================================ */
+.shimmer-skeleton--rows {
+  width: 100%;
+  height: 100%;
+  min-height: 110px;
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.sk-data-table {
+  display: flex;
+  flex-direction: column;
+}
+.sk-data-row {
+  height: 42px;
+  border-bottom: 1px solid var(--skeleton-line);
+  display: grid;
+  align-items: center;
+  gap: 14px;
+  padding: 0 12px;
+}
+.sk-data-row--inv { grid-template-columns: 15% 10% 14% 19% 19% 1fr; }
+.sk-data-row--candles { grid-template-columns: 19% repeat(7, 1fr); }
+
+@media (max-width: 920px) {
+  .terminal-skeleton-workspace { grid-template-columns: 1fr; }
+  .terminal-skeleton-rail { display: none; }
+}
+
+.shimmer-skeleton--chart:empty {
+  background:
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0 calc(25% - 1px),
+      var(--skeleton-line) calc(25% - 1px) 25%
+    ),
+    linear-gradient(to top, var(--skeleton-soft) 0%, transparent 58%);
+}
+.shimmer-skeleton--rows:empty {
+  background: repeating-linear-gradient(
+    to bottom,
+    var(--skeleton-base) 0 12px,
+    transparent 12px 34px
+  );
+}
+
+#accountChartLoading {
+  position: absolute;
+  inset: 34px 0 0;
+  z-index: 2;
+}
+#reportLoading {
+  min-height: 490px;
+  height: 100%;
+  border-radius: 8px;
+}
+#configStatus[data-loading-content] { visibility: hidden; }

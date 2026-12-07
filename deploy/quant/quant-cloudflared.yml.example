@@ -1,0 +1,9 @@
+# Replace the UUID and credentials path with values for your locally managed tunnel.
+tunnel: YOUR_TUNNEL_UUID
+credentials-file: /etc/cloudflared/YOUR_TUNNEL_UUID.json
+protocol: quic
+
+ingress:
+  - hostname: wb-tcp.206831.xyz
+    service: tcp://127.0.0.1:8770
+  - service: http_status:404

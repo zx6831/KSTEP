@@ -1,0 +1,27 @@
+.remote-terminal #remoteStatus{font-size:11px;color:var(--muted);margin-right:16px;max-width:320px}
+.remote-terminal #remoteStatus[data-stale=true]{color:var(--kstep-warning)}
+.remote-terminal button:disabled{cursor:not-allowed;opacity:.5}
+#remoteManager{width:min(880px,94vw);max-height:88vh;border:1px solid var(--line,#ddd);border-radius:12px;padding:24px;background:var(--bg,#fff);color:var(--ink,#20252b);box-shadow:0 16px 80px #0004}
+#remoteManager::backdrop{background:#14202c66}
+#remoteManager header{display:flex;align-items:center;justify-content:space-between}
+#remoteManager h2{font-size:20px;font-weight:600;margin:0} #remoteManager h3{font-size:14px;font-weight:600}
+#remoteManager p{font-size:12px;color:var(--muted);line-height:1.6}
+.remote-grid{display:grid;grid-template-columns:192px 1fr;gap:24px}
+#remoteInstances{border-right:1px solid var(--line,#ddd);padding-right:16px}
+#remoteInstances button{display:block;width:100%;text-align:left;margin:8px 0;padding:12px}
+#remoteInstances small{display:block;color:var(--muted);margin-top:4px}
+#remoteInstances .active{border-color:var(--kstep-primary);background:var(--kstep-selection);color:var(--kstep-selection-ink)}
+#remoteManager button,#remoteManage,.remote-card button{min-height:32px;border:1px solid var(--line,#ddd);border-radius:6px;padding:0 12px;font-size:12px;background:var(--bg,#fff);color:inherit;cursor:pointer}
+#remoteManager label{display:flex;justify-content:space-between;gap:12px;align-items:center;font-size:12px;margin:10px 0}
+#remoteManager input,#remoteManager select,.remote-card input{min-height:32px;border:1px solid var(--line,#ddd);padding:0 10px;border-radius:6px;background:var(--bg,#fff);color:inherit;max-width:260px}
+#remoteParameters{max-height:260px;overflow:auto;padding-right:6px}
+.remote-actions{display:flex;gap:8px;flex-wrap:wrap}
+#remoteCreate,.remote-card button{background:var(--kstep-primary);border-color:var(--kstep-primary);color:var(--kstep-primary-ink);font-weight:600}
+#remoteError{font-size:12px;white-space:pre-wrap;max-height:150px;overflow:auto;color:var(--kstep-risk-ink)}
+#remoteManage{margin-bottom:12px;width:100%}
+.remote-overlay{position:fixed;inset:0;z-index:1000;background:#15233266;display:grid;place-items:center}
+.remote-overlay[hidden]{display:none}
+.remote-card{width:360px;padding:24px;border-radius:12px;background:var(--bg,#fff);color:var(--ink,#171a20);box-shadow:0 10px 40px rgba(0,0,0,.22)}
+.remote-card h2{font-size:20px;font-weight:600}.remote-card p{font-size:12px;color:var(--muted);line-height:1.6}
+.remote-card input{width:100%;max-width:none;box-sizing:border-box;margin:8px 0 16px}
+@media(max-width:700px){.remote-grid{grid-template-columns:1fr}#remoteInstances{border-right:0}#remoteStatus{display:none}}

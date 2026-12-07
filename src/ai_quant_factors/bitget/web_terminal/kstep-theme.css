@@ -1,0 +1,157 @@
+/* JetBrains Mono is distributed with JetBrainsMono-OFL.txt. */
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("JetBrainsMono.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 100 800;
+  font-display: swap;
+}
+
+:root {
+  --kstep-numeric-font: "JetBrains Mono", Consolas, "Microsoft YaHei UI", monospace;
+  --kstep-primary: #007f69;
+  --kstep-primary-ink: #fff;
+  --kstep-primary-hover: #00a87e;
+  --kstep-primary-hover-ink: #131820;
+  --kstep-selection: #e8f6f3;
+  --kstep-selection-ink: #007f69;
+  --kstep-up: #007f69;
+  --kstep-down: #d92d48;
+  --kstep-candle-up: #00a87e;
+  --kstep-candle-down: #f04452;
+  --kstep-sell-ink: #fff;
+  --kstep-bid-wash: #e8f6f3;
+  --kstep-ask-wash: #fde8ea;
+  --kstep-risk: #d92d48;
+  --kstep-risk-ink: #d92d48;
+  --kstep-warning: #8a650d;
+  --kstep-warning-wash: #fff9dc;
+  --kstep-ma-7: #a47b17;
+  --kstep-ma-25: #8175b2;
+  --kstep-ma-99: #5989ad;
+  --kstep-scrollbar: #697586;
+}
+
+:root[data-theme="dark"] {
+  --kstep-primary: #00be91;
+  --kstep-primary-ink: #131820;
+  --kstep-primary-hover: #44d5ae;
+  --kstep-selection: #17302c;
+  --kstep-selection-ink: #44d5ae;
+  --kstep-up: #44d5ae;
+  --kstep-down: #f04452;
+  --kstep-candle-up: #44d5ae;
+  --kstep-sell-ink: #131820;
+  --kstep-bid-wash: #17302c;
+  --kstep-ask-wash: #302027;
+  --kstep-risk-ink: #f04452;
+  --kstep-warning: #f5d546;
+  --kstep-warning-wash: #352d1d;
+  --kstep-ma-7: #f5d546;
+  --kstep-ma-25: #a9a0dc;
+  --kstep-ma-99: #83b1d8;
+  --kstep-scrollbar: #8c9aaf;
+}
+
+/* Smooth theme cross-fade: GPU View Transitions primary, short-lived class fallback. */
+html[data-theme-transition="fade"]::view-transition-old(root),
+html[data-theme-transition="fade"]::view-transition-new(root) {
+  animation-duration: 240ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  mix-blend-mode: normal;
+}
+html[data-theme-transition="fade"]::view-transition-old(root) {
+  animation-name: kstep-theme-fade-out;
+}
+html[data-theme-transition="fade"]::view-transition-new(root) {
+  animation-name: kstep-theme-fade-in;
+}
+@keyframes kstep-theme-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@keyframes kstep-theme-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+html[data-theme-fading],
+html[data-theme-fading] body,
+html[data-theme-fading] .topnav,
+html[data-theme-fading] .side-panel,
+html[data-theme-fading] .book,
+html[data-theme-fading] .bottom-panels,
+html[data-theme-fading] .market-upper,
+html[data-theme-fading] .chart-view,
+html[data-theme-fading] .overview-view,
+html[data-theme-fading] .workbench-dialog {
+  transition: background-color 240ms cubic-bezier(0.22, 1, 0.36, 1),
+              color 240ms cubic-bezier(0.22, 1, 0.36, 1),
+              border-color 240ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme-transition="fade"]::view-transition-old(root),
+  html[data-theme-transition="fade"]::view-transition-new(root) {
+    animation-duration: 0ms !important;
+  }
+  html[data-theme-fading],
+  html[data-theme-fading] * {
+    transition-duration: 0ms !important;
+  }
+}
+
+/* Hide native scrollbars (0px layout impact); overlay_scrollbar.js paints constant-5px overlay thumbs. */
+* {
+  scrollbar-width: none !important;
+}
+*::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+.kstep-sb {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 9990;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 180ms ease;
+  will-change: transform, opacity;
+}
+.kstep-sb[data-state="near"] {
+  opacity: .3;
+  pointer-events: auto;
+}
+.kstep-sb[data-state="hover"] {
+  opacity: .62;
+  pointer-events: auto;
+}
+.kstep-sb::before {
+  content: "";
+  position: absolute;
+  border-radius: 999px;
+  background: var(--kstep-scrollbar);
+}
+.kstep-sb[data-axis="y"] {
+  width: 13px;
+}
+.kstep-sb[data-axis="y"]::before {
+  top: 0;
+  bottom: 0;
+  right: 3px;
+  width: 5px;
+}
+.kstep-sb[data-axis="x"] {
+  height: 13px;
+}
+.kstep-sb[data-axis="x"]::before {
+  left: 0;
+  right: 0;
+  bottom: 3px;
+  height: 5px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .kstep-sb {
+    transition: none;
+  }
+}

@@ -1,0 +1,1 @@
+try{var p=new URLSearchParams(location.search).get('theme'),t=(p==='dark'||p==='light')?p:(window.ctaTheme||localStorage.getItem('kstep-theme')||localStorage.getItem('paperTheme'));if(t==='dark'||t==='light')document.documentElement.dataset.theme=t;}catch(e){}

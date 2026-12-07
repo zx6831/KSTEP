@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<script>try{var t=new URLSearchParams(location.search).get('theme');if(t==='dark'||t==='light')document.documentElement.dataset.theme=t;}catch(e){}</script>
+<title>盈亏日历</title>
+<link rel="stylesheet" href="account_pnl_calendar.css">
+<script defer src="account_pnl_calendar.js"></script>
+<link rel="stylesheet" href="loading_skeleton.css">
+<link rel="stylesheet" href="terminal-motion.css">
+<link rel="stylesheet" href="kstep-theme.css">
+</head>
+<body>
+<div id="calendarLoading" class="shimmer-skeleton shimmer-skeleton--calendar" role="status" aria-label="正在读取日历">
+  <div class="sk-cal-top" aria-hidden="true">
+    <div class="sk-bone sk-bone--circle" style="width:26px;height:26px"></div>
+    <div class="sk-bone sk-bone--strong" style="width:92px;height:16px"></div>
+    <div class="sk-bone sk-bone--circle" style="width:26px;height:26px"></div>
+  </div>
+  <div class="sk-cal-legend" aria-hidden="true">
+    <div class="sk-bone sk-bone--soft" style="width:46px;height:10px"></div>
+    <div class="sk-bone sk-bone--soft" style="width:46px;height:10px"></div>
+    <div class="sk-bone sk-bone--soft" style="width:46px;height:10px"></div>
+  </div>
+  <div class="sk-cal-weekdays" aria-hidden="true">
+    <div class="sk-bone sk-bone--soft"></div><div class="sk-bone sk-bone--soft"></div><div class="sk-bone sk-bone--soft"></div><div class="sk-bone sk-bone--soft"></div><div class="sk-bone sk-bone--soft"></div><div class="sk-bone sk-bone--soft"></div><div class="sk-bone sk-bone--soft"></div>
+  </div>
+  <div class="sk-cal-grid" aria-hidden="true">
+    <div class="sk-cal-cell"><div class="sk-bone" style="width:18px;height:9px"></div><div class="sk-bone sk-bone--strong" style="width:72%;height:8px"></div></div>
+    <div class="sk-cal-cell"><div class="sk-bone" style="width:18px;height:9px"></div><div class="sk-bone sk-bone--strong" style="width:64%;height:8px"></div></div>
+    <div class="sk-cal-cell"><div class="sk-bone" style="width:18px;height:9px"></div><div class="sk-bone sk-bone--strong" style="width:78%;height:8px"></div></div>
+    <div class="sk-cal-cell"><div class="sk-bone" style="width:18px;height:9px"></div><div class="sk-bone sk-bone--strong" style="width:58%;height:8px"></div></div>
+    <div class="sk-cal-cell"><div class="sk-bone" style="width:18px;height:9px"></div><div class="sk-bone sk-bone--strong" style="width:70%;height:8px"></div></div>
+    <div class="sk-cal-cell"><div class="sk-bone" style="width:18px;height:9px"></div></div>
+    <div class="sk-cal-cell"><div class="sk-bone" style="width:18px;height:9px"></div></div>
+    <div class="sk-cal-cell"><div class="sk-bone" style="width:18px;height:9px"></div><div class="sk-bone sk-bone--strong" style="width:66%;height:8px"></div></div>
+    <div class="sk-cal-cell"><div class="sk-bone" style="width:18px;height:9px"></div><div class="sk-bone sk-bone--strong" style="width:74%;height:8px"></div></div>
+    <div class="sk-cal-cell"><div class="sk-bone" style="width:18px;height:9px"></div><div class="sk-bone sk-bone--strong" style="width:62%;height:8px"></div></div>
+    <div class="sk-cal-cell"><div class="sk-bone" style="width:18px;height:9px"></div><div class="sk-bone sk-bone--strong" style="width:70%;height:8px"></div></div>
+    <div class="sk-cal-cell"><div class="sk-bone" style="width:18px;height:9px"></div><div class="sk-bone sk-bone--strong" style="width:68%;height:8px"></div></div>
+    <div class="sk-cal-cell"><div class="sk-bone" style="width:18px;height:9px"></div></div>
+    <div class="sk-cal-cell"><div class="sk-bone" style="width:18px;height:9px"></div></div>
+    <div class="sk-cal-cell"><div class="sk-bone" style="width:18px;height:9px"></div><div class="sk-bone sk-bone--strong" style="width:76%;height:8px"></div></div>
+    <div class="sk-cal-cell"><div class="sk-bone" style="width:18px;height:9px"></div><div class="sk-bone sk-bone--strong" style="width:60%;height:8px"></div></div>
+    <div class="sk-cal-cell"><div class="sk-bone" style="width:18px;height:9px"></div><div class="sk-bone sk-bone--strong" style="width:72%;height:8px"></div></div>
+    <div class="sk-cal-cell"><div class="sk-bone" style="width:18px;height:9px"></div><div class="sk-bone sk-bone--strong" style="width:66%;height:8px"></div></div>
+    <div class="sk-cal-cell"><div class="sk-bone" style="width:18px;height:9px"></div><div class="sk-bone sk-bone--strong" style="width:58%;height:8px"></div></div>
+    <div class="sk-cal-cell"><div class="sk-bone" style="width:18px;height:9px"></div></div>
+    <div class="sk-cal-cell"><div class="sk-bone" style="width:18px;height:9px"></div></div>
+    <div class="sk-cal-cell"><div class="sk-bone" style="width:18px;height:9px"></div><div class="sk-bone sk-bone--strong" style="width:68%;height:8px"></div></div>
+    <div class="sk-cal-cell"><div class="sk-bone" style="width:18px;height:9px"></div><div class="sk-bone sk-bone--strong" style="width:74%;height:8px"></div></div>
+    <div class="sk-cal-cell"><div class="sk-bone" style="width:18px;height:9px"></div><div class="sk-bone sk-bone--strong" style="width:62%;height:8px"></div></div>
+    <div class="sk-cal-cell"><div class="sk-bone" style="width:18px;height:9px"></div><div class="sk-bone sk-bone--strong" style="width:70%;height:8px"></div></div>
+    <div class="sk-cal-cell"><div class="sk-bone" style="width:18px;height:9px"></div><div class="sk-bone sk-bone--strong" style="width:64%;height:8px"></div></div>
+    <div class="sk-cal-cell"><div class="sk-bone" style="width:18px;height:9px"></div></div>
+    <div class="sk-cal-cell"><div class="sk-bone" style="width:18px;height:9px"></div></div>
+    <div class="sk-cal-cell"><div class="sk-bone" style="width:18px;height:9px"></div><div class="sk-bone sk-bone--strong" style="width:72%;height:8px"></div></div>
+    <div class="sk-cal-cell"><div class="sk-bone" style="width:18px;height:9px"></div><div class="sk-bone sk-bone--strong" style="width:60%;height:8px"></div></div>
+    <div class="sk-cal-cell"><div class="sk-bone" style="width:18px;height:9px"></div><div class="sk-bone sk-bone--strong" style="width:66%;height:8px"></div></div>
+    <div class="sk-cal-cell"><div class="sk-bone" style="width:18px;height:9px"></div></div>
+    <div class="sk-cal-cell"><div class="sk-bone" style="width:18px;height:9px"></div></div>
+    <div class="sk-cal-cell"><div class="sk-bone" style="width:18px;height:9px"></div></div>
+    <div class="sk-cal-cell"><div class="sk-bone" style="width:18px;height:9px"></div></div>
+  </div>
+  <div class="sk-cal-summary" aria-hidden="true">
+    <div class="sk-bone sk-bone--strong" style="width:110px;height:13px"></div>
+    <div class="sk-rail-kv"><div class="sk-bone sk-bone--soft" style="width:64px;height:10px"></div><div class="sk-bone" style="width:82px;height:11px"></div></div>
+    <div class="sk-rail-kv"><div class="sk-bone sk-bone--soft" style="width:84px;height:10px"></div><div class="sk-bone" style="width:74px;height:11px"></div></div>
+    <div class="sk-rail-kv"><div class="sk-bone sk-bone--soft" style="width:72px;height:10px"></div><div class="sk-bone" style="width:88px;height:12px"></div></div>
+  </div>
+</div>
+<div class="pnl-calendar" id="pnlWidget" hidden data-theme="light" data-market="global" data-currency="USDT">
+<svg width="0" height="0" style="position:absolute;overflow:hidden;pointer-events:none" aria-hidden="true"><defs>
+<symbol id="i-left" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></symbol>
+<symbol id="i-right" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></symbol>
+<symbol id="i-down" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
+</defs></svg><div class="panel cal-panel"><div class="panel-top"><div class="month-tools"><button aria-label="上个月" class="month-arrow" id="prevMonth" title="上个月" type="button"><svg class="icon"><use href="#i-left"></use></svg></button><div class="month-pop-wrap"><button aria-expanded="false" aria-haspopup="dialog" class="month-title" id="monthPicker" type="button"><span id="monthText">—</span><svg class="icon"><use href="#i-down"></use></svg></button><div aria-label="选择月份" class="month-menu" id="monthMenu" role="dialog"><div class="year-switch"><button aria-label="上一年" class="year-control" id="yearPrev" type="button"><svg class="icon"><use href="#i-left"></use></svg></button><strong id="pickerYear">—</strong><button aria-label="下一年" class="year-control" id="yearNext" type="button"><svg class="icon"><use href="#i-right"></use></svg></button></div><div class="month-menu-grid" id="monthOptions"></div></div></div><button aria-label="下个月" class="month-arrow" id="nextMonth" title="下个月" type="button"><svg class="icon"><use href="#i-right"></use></svg></button></div></div>
+<div class="cal-legend"><div class="legend-unit"><span class="legend-dot"></span>净盈利</div><div class="legend-unit"><span class="legend-dot down"></span>净亏损</div><div class="legend-unit"><span class="legend-dot close"></span>无数据</div></div>
+<div aria-hidden="true" class="weekdays"><span class="weekday">周一</span><span class="weekday">周二</span><span class="weekday">周三</span><span class="weekday">周四</span><span class="weekday">周五</span><span class="weekday">周六</span><span class="weekday">周日</span></div><div aria-label="选择交易日" class="days" id="days" role="group"></div>
+<section class="selected-details" aria-label="选中日期的盈亏">
+      <h3 class="details-heading" id="detailsTitle">—</h3>
+      <div class="pnl-summary">
+        <div class="pnl-row"><span>账户权益</span><strong id="sampleEquity">—</strong></div>
+        <details class="mini-drawer" id="realizedDrawer">
+          <summary class="pnl-row"><span id="realizedPnlLabel">净已实现盈亏</span><strong id="realizedPnl" class="loss">—</strong><svg class="icon drawer-chevron" aria-hidden="true"><use href="#i-down"></use></svg></summary>
+          <div class="drawer-body drawer-body--mini"><div class="details-grid" id="realizedGrid"></div></div>
+        </details>
+        <details class="mini-drawer" id="unrealizedDrawer">
+          <summary class="pnl-row"><span>未实现盈亏变动</span><strong id="unrealizedPnl" class="loss">—</strong><svg class="icon drawer-chevron" aria-hidden="true"><use href="#i-down"></use></svg></summary>
+          <div class="drawer-body drawer-body--mini"><div class="details-grid" id="unrealizedGrid"></div></div>
+        </details>
+        <div class="pnl-row pnl-row--total"><span id="dayNetPnlLabel">当日净盈亏</span><strong id="dayNetPnl" class="loss">—</strong></div>
+      </div>
+    </section></div>
+<script defer src="terminal-motion.js"></script>
+</body>
+</html>

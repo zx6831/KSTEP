@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<script>try{var t=new URLSearchParams(location.search).get('theme');if(t==='dark'||t==='light')document.documentElement.dataset.theme=t;}catch(e){}</script>
+<title>账户权益与回撤</title>
+<link rel="stylesheet" href="kstep-theme.css">
+<link rel="stylesheet" href="loading_skeleton.css">
+<link rel="stylesheet" href="performance_chart.css">
+<link rel="stylesheet" href="backtest_terminal_light.css">
+<link rel="stylesheet" href="terminal-motion.css">
+<style>
+   :root {--mono:var(--kstep-numeric-font); --panel:#131820; --bg:var(--panel);
+    --surface:#181f29; --line:#2b3543; --ink:#e7edf5; --secondary:#abb6c8; --accent:var(--kstep-primary);
+    --mode-active:color-mix(in srgb,var(--accent) 18%,var(--panel)); color-scheme:dark}
+  html[data-theme="light"] {--bg:var(--panel);--surface:#eef2f5;--line:#d9e2eb;--ink:#17212d;--secondary:#526174;--accent:var(--kstep-primary)}
+  * {box-sizing:border-box}
+  body {margin:0; height:100vh; display:flex; flex-direction:column; background:var(--panel)}
+  .chart-legend {display:flex; align-items:center; gap:8px 20px; flex-wrap:wrap; padding:4px 12px;
+    color:#8895a6; font:12px 'Microsoft YaHei UI',system-ui,sans-serif}
+  .chart-legend .legend-controls {margin-inline-start:auto; display:flex; align-items:center; gap:12px; flex-wrap:wrap}
+  .mode-switches {display:flex; align-items:center; gap:2px;padding:3px;border:1px solid var(--line);
+    border-radius:999px;background:var(--surface)}
+  #chartModeSwitches .series-switch {border-radius:999px;border:0;background:transparent;color:var(--secondary)}
+  #chartModeSwitches .series-switch.active {background:var(--mode-active);color:var(--ink)}
+  #chartModeSwitches[data-motion-selection="pill"] > .series-switch.active {background:transparent}
+  #chartModeSwitches > .terminal-motion-marker {background:var(--mode-active)}
+  .curve-continuity-note {white-space:normal;line-height:1.55;display:block}
+  .mode-switches[hidden] {display:none}
+  .mode-switches .series-switch {height:28px; padding:0 10px}
+  .axis-note {display:inline-flex; align-items:center; gap:8px}
+  .legend-dot {width:14px; height:3px; border-radius:1px; background:var(--plot-equity)}
+  .legend-dot.negative {background:var(--plot-drawdown)}
+  .chart-holder {position:relative; flex:1; min-height:0}
+  .chart-holder svg {position:absolute; inset:0; width:100%; height:100%}
+</style>
+<body>
+  <div id="accountChartLoading" class="shimmer-skeleton shimmer-skeleton--chart" role="status" aria-label="正在准备权益曲线">
+    <div class="sk-chart-body" aria-hidden="true">
+      <div class="sk-chart-axis-col"><div class="sk-bone sk-bone--soft" style="width:36px;height:9px"></div><div class="sk-bone sk-bone--soft" style="width:32px;height:9px"></div><div class="sk-bone sk-bone--soft" style="width:36px;height:9px"></div><div class="sk-bone sk-bone--soft" style="width:30px;height:9px"></div></div>
+      <div class="sk-chart-canvas"><div class="sk-chart-wave"></div></div>
+      <div class="sk-chart-axis-col"><div class="sk-bone sk-bone--soft" style="width:32px;height:9px"></div><div class="sk-bone sk-bone--soft" style="width:32px;height:9px"></div><div class="sk-bone sk-bone--soft" style="width:32px;height:9px"></div><div class="sk-bone sk-bone--soft" style="width:32px;height:9px"></div></div>
+    </div>
+    <div class="sk-chart-xaxis" aria-hidden="true">
+      <div class="sk-bone sk-bone--soft" style="width:48px;height:9px"></div>
+      <div class="sk-bone sk-bone--soft" style="width:48px;height:9px"></div>
+      <div class="sk-bone sk-bone--soft" style="width:48px;height:9px"></div>
+      <div class="sk-bone sk-bone--soft" style="width:48px;height:9px"></div>
+      <div class="sk-bone sk-bone--soft" style="width:48px;height:9px"></div>
+    </div>
+  </div>
+  <div class="chart-legend" data-motion-enter>
+    <span class="axis-note"><i class="legend-dot"></i><span id="primaryAxisNote">左轴 · 账户权益（USDT）</span></span>
+    <span class="axis-note"><i class="legend-dot negative"></i>右轴 · 回撤（%）</span>
+    <div class="legend-controls">
+      <div class="mode-switches" id="chartModeSwitches" role="group" aria-label="切换主曲线口径" hidden>
+        <button class="series-switch active" type="button" data-mode="return" aria-pressed="true"
+                aria-controls="accountPerformanceChart">累计收益率</button>
+        <button class="series-switch" type="button" data-mode="equity" aria-pressed="false"
+                aria-controls="accountPerformanceChart">账户权益</button>
+      </div>
+      <div class="series-switches" role="group" aria-label="切换曲线显示">
+        <button class="series-switch active" type="button" data-series="equity" aria-pressed="true"
+                aria-controls="accountPerformanceChart"><span class="swatch equity"></span>净值</button>
+        <button class="series-switch active" type="button" data-series="drawdown" aria-pressed="true"
+                aria-controls="accountPerformanceChart"><span class="swatch drawdown"></span>回撤</button>
+      </div>
+    </div>
+  </div>
+  <div class="chart-holder">
+    <svg id="accountPerformanceChart" role="img" aria-label="账户权益（USDT）与回撤（%）双轴曲线"></svg>
+    <div class="chart-tooltip"></div>
+  </div>
+  <script src="performance_chart.js"></script>
+  <script src="account_performance_chart.js"></script>
+<script defer src="terminal-motion.js"></script>
+</body>
+</html>

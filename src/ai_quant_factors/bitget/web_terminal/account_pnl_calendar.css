@@ -1,0 +1,134 @@
+.pnl-calendar{--bg:#f7f9fa;--card:#fff;--surface:#ecf0f2;--hover:#f3f7f8;--ink:#171a20;--ink2:#334850;--muted:#5d6b72;--soft:#76868f;--border:#dee4ec;--border-light:#e5ecef;--accent:var(--kstep-primary);--accent-hover:var(--kstep-primary-hover);--accent-tint:var(--kstep-selection);--accent-text:var(--kstep-primary-ink);--shadow:0 1px 2px rgba(0,0,0,.04);--grid:#e8eff2;--neutral:#aebdc6;--profit:var(--kstep-down);--profit-soft:#fff1f3;--loss:var(--kstep-up);--loss-soft:#e9f7f1;--font:'Microsoft YaHei UI','Microsoft YaHei',system-ui,-apple-system,sans-serif;--mono:var(--kstep-numeric-font);color-scheme:light}
+.pnl-calendar[data-market="global"]{--profit:var(--kstep-up);--profit-soft:#e9f7f1;--loss:var(--kstep-down);--loss-soft:#fff1f3}
+.pnl-calendar[data-theme="dark"]{--bg:#131820;--card:#181f29;--surface:#202833;--hover:#252f3d;--ink:#e7edf5;--ink2:#c5d0de;--muted:#8895a6;--soft:#6e7d90;--border:#2b3543;--border-light:#222c39;--accent:var(--kstep-primary);--accent-hover:var(--kstep-primary-hover);--accent-tint:var(--kstep-selection);--accent-text:var(--kstep-primary-ink);--shadow:none;--grid:#293342;--neutral:#6e7d90;--profit:var(--kstep-down);--profit-soft:#311c22;--loss:var(--kstep-up);--loss-soft:#132e28;color-scheme:dark}
+.pnl-calendar[data-theme="dark"][data-market="global"]{--profit:var(--kstep-up);--profit-soft:#132e28;--loss:var(--kstep-down);--loss-soft:#311c22}
+.pnl-calendar{display:block;min-width:0;width:100%;color:var(--ink);font:13px/1.5 var(--font);-webkit-font-smoothing:antialiased;container-type:inline-size}
+.pnl-calendar *, .pnl-calendar *::before, .pnl-calendar *::after{box-sizing:border-box}
+.pnl-calendar button{font:inherit;cursor:pointer;transition:color .14s,background .14s,border-color .14s,transform .14s}
+.pnl-calendar button:disabled{cursor:default;opacity:.36}
+.pnl-calendar button:focus,.pnl-calendar button:focus-visible{outline:none}
+html[data-input=keyboard] .pnl-calendar button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.pnl-calendar button:active:not(:disabled){transform:scale(.98)}
+.pnl-calendar svg{display:block}
+.pnl-calendar h2{margin:0}
+.pnl-calendar .icon{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.pnl-calendar .panel{background:var(--card);border:1px solid var(--border);border-radius:8px;box-shadow:var(--shadow);min-width:0}
+.pnl-calendar .cal-panel{padding:12px}
+.pnl-calendar .panel-top{position:relative}
+.pnl-calendar .month-tools{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.pnl-calendar .month-arrow{width:32px;height:32px;display:grid;place-items:center;border:1px solid var(--border);background:var(--card);color:var(--muted);border-radius:6px}
+.pnl-calendar .month-arrow:hover:not(:disabled){background:var(--hover);color:var(--accent);border-color:var(--accent)}
+.pnl-calendar .month-arrow .icon{width:16px;height:16px}
+.pnl-calendar .month-pop-wrap{position:static}
+.pnl-calendar .month-title{height:32px;display:flex;align-items:center;justify-content:center;gap:6px;font:600 15px var(--font);padding:0 6px;min-width:132px;color:var(--ink);background:transparent;border:0}
+.pnl-calendar .month-title:hover{color:var(--accent)}
+.pnl-calendar .month-title .icon{width:14px;height:14px;opacity:.6}
+.pnl-calendar .month-menu{position:absolute;top:calc(100% + 8px);right:0;width:min(300px,100%);background:var(--card);border:1px solid var(--border);border-radius:8px;box-shadow:0 12px 32px rgba(0,0,0,.16);z-index:10;padding:16px;display:none}
+.pnl-calendar .month-menu.open{display:block}
+.pnl-calendar .year-switch{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--border-light);padding-bottom:12px;margin-bottom:12px}
+.pnl-calendar .year-switch strong{font:600 14px var(--mono)}
+.pnl-calendar .year-control{height:32px;width:32px;border:1px solid var(--border);background:transparent;border-radius:6px;display:grid;place-items:center;color:var(--ink2)}
+.pnl-calendar .year-control:hover{background:var(--hover)}
+.pnl-calendar .month-menu-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.pnl-calendar .month-option{height:32px;background:transparent;border:1px solid transparent;border-radius:6px;color:var(--ink2);font-weight:500}
+.pnl-calendar .month-option:hover:not(:disabled){background:var(--hover);border-color:var(--border)}
+.pnl-calendar .month-option.current{background:var(--accent-tint);color:var(--accent);border-color:var(--accent)}
+.pnl-calendar .cal-legend{display:flex;align-items:center;gap:11px;margin:9px 0 5px;color:var(--muted);font-size:11px}
+.pnl-calendar .legend-unit{display:flex;align-items:center;gap:7px}
+.pnl-calendar .legend-dot{width:8px;height:8px;border-radius:2px;background:var(--profit)}
+.pnl-calendar .legend-dot.down{background:var(--loss)}
+.pnl-calendar .legend-dot.close{background:var(--neutral)}
+.pnl-calendar .cal-legend .aside{margin-left:auto;color:var(--soft);font:10px var(--mono)}
+.pnl-calendar .weekdays, .pnl-calendar .days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
+.pnl-calendar .weekdays{margin-bottom:5px}
+.pnl-calendar .weekday{text-align:center;padding:4px 0 5px;font-size:11px;color:var(--soft);font-weight:650}
+.pnl-calendar .days{grid-auto-rows:clamp(34px, 7vh, 38px)}
+.pnl-calendar .day-btn{width:100%;height:100%;text-align:left;position:relative;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:3px;padding:5px 6px;border:1px solid var(--border-light);border-radius:6px;background:var(--card);color:var(--ink2);min-width:0;overflow:hidden}
+.pnl-calendar .day-btn:not(:disabled):hover{border-color:var(--accent);background:var(--hover)}
+.pnl-calendar .day-btn.selected:after{content:none}
+.pnl-calendar .day-btn.future{border-color:var(--border-light);background:var(--card);opacity:.5;cursor:default}
+.pnl-calendar .day-btn.empty{border:0;background:transparent;pointer-events:none}
+.pnl-calendar .day-btn.rest{background:var(--hover);border-color:transparent;color:var(--soft)}
+.pnl-calendar .day-btn.rest:hover{border-color:var(--accent)}
+.pnl-calendar .day-btn.gain{background:color-mix(in srgb,var(--profit) var(--heat),var(--card))}
+.pnl-calendar .day-btn.lose{background:color-mix(in srgb,var(--loss) var(--heat),var(--card))}
+.pnl-calendar .day-btn.gain:hover{background:color-mix(in srgb,var(--profit) 14%,var(--card))}
+.pnl-calendar .day-btn.lose:hover{background:color-mix(in srgb,var(--loss) 14%,var(--card))}
+.pnl-calendar .day-number{font:600 12px var(--mono);line-height:1;color:var(--ink2)}
+.pnl-calendar .day-number.today-mark:after{content:"";position:absolute;top:10px;right:10px;width:5px;height:5px;border-radius:50%;background:var(--accent)}
+.pnl-calendar .day-amount{font:600 11px/1.1 var(--mono);white-space:nowrap;letter-spacing:0}
+.pnl-calendar .day-label{font-size:11px;line-height:1.1;color:var(--soft)}
+.pnl-calendar .date-tip{font-family:var(--mono);font-size:11px;color:var(--soft)}
+.pnl-calendar .profit{color:var(--profit)!important}
+.pnl-calendar .loss{color:var(--loss)!important}
+.pnl-calendar .neutral{color:var(--muted)!important}
+@container (max-width: 680px){.pnl-calendar .cal-panel{padding:10px 12px}
+.pnl-calendar .month-tools{gap:6px}
+.pnl-calendar .day-btn{padding:4px 6px}
+.pnl-calendar .day-btn.selected{padding:4px 6px}
+.pnl-calendar .cal-legend .aside{display:none}}
+@container (max-width: 510px){.pnl-calendar .cal-panel{padding:8px 10px}
+.pnl-calendar .month-tools{gap:4px;max-width:100%;width:100%;justify-content:space-between;position:relative}
+.pnl-calendar .month-title{font-size:14px;min-width:104px}
+.pnl-calendar .month-arrow{width:28px;height:28px}
+.pnl-calendar .month-pop-wrap{position:static}
+.pnl-calendar .month-menu{right:0;left:auto;top:calc(100% + 8px);width:min(280px,100%)}
+.pnl-calendar .cal-legend{margin:8px 0 4px;gap:8px;flex-wrap:wrap}
+.pnl-calendar .cal-legend .legend-unit{font-size:11px}
+.pnl-calendar .weekdays, .pnl-calendar .days{gap:4px}
+.pnl-calendar .weekday{font-size:11px;padding:4px 0 6px}
+.pnl-calendar .day-btn{padding:4px;gap:2px;border-radius:6px}
+.pnl-calendar .day-btn.selected{padding:4px}
+.pnl-calendar .day-number{font-size:11px}
+.pnl-calendar .day-amount{font-size:11px;letter-spacing:0}
+.pnl-calendar .day-label{font-size:11px}
+.pnl-calendar .day-number.today-mark:after{right:4px;top:4px;width:4px;height:4px}}
+@media (prefers-reduced-motion: reduce){.pnl-calendar *, .pnl-calendar *::before, .pnl-calendar *::after{transition:none!important}}
+.pnl-calendar .selected-details{margin-top:8px;padding-top:8px;border-top:1px solid var(--border-light)}
+.pnl-calendar .details-heading{margin:0 0 4px;font-size:13px;line-height:1.4;font-weight:600;color:var(--ink)}
+.pnl-calendar .pnl-summary{display:flex;flex-direction:column}
+.pnl-calendar .pnl-row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:4px 2px;min-height:24px}
+.pnl-calendar .pnl-row span{font-size:12px;color:var(--muted);white-space:nowrap}
+.pnl-calendar .pnl-row strong{font:600 13px/1.5 var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--ink)}
+.pnl-calendar .pnl-row--total{margin-top:4px;padding:6px 8px;align-items:center;border-radius:6px;background:var(--hover);border:1px solid var(--border-light)}
+.pnl-calendar .pnl-row--total span{font-weight:600;color:var(--ink);font-size:13px}
+.pnl-calendar .pnl-row--total strong{font-size:15px;font-weight:600}
+.pnl-calendar .mini-drawer{border-bottom:1px solid var(--border-light)}
+.pnl-calendar .mini-drawer:last-of-type{border-bottom:0}
+.pnl-calendar .mini-drawer summary{list-style:none;cursor:pointer;outline-offset:2px}
+.pnl-calendar .mini-drawer summary::-webkit-details-marker{display:none}
+.pnl-calendar .mini-drawer .pnl-row{display:grid;grid-template-columns:minmax(0,1fr) max-content 16px;align-items:center;padding:4px 1px;margin:0}
+.pnl-calendar .mini-drawer .pnl-row:hover span, .pnl-calendar .mini-drawer .pnl-row:hover strong{color:var(--accent)}
+.pnl-calendar .mini-drawer .pnl-row span{overflow:hidden;text-overflow:ellipsis}
+.pnl-calendar .mini-drawer .pnl-row strong{text-align:right}
+.pnl-calendar .drawer-chevron{width:15px;height:15px;color:var(--muted);transition:transform .2s ease;justify-self:end;align-self:center}
+.pnl-calendar .mini-drawer[open] .drawer-chevron{transform:rotate(180deg)}
+.pnl-calendar .drawer-body{padding:9px 2px 5px;animation:drawer-in .17s ease both}
+.pnl-calendar .drawer-body--mini{padding:2px 2px 10px}
+.pnl-calendar .details-grid{display:grid;grid-template-columns:minmax(0,1fr) max-content;column-gap:12px;row-gap:9px;align-items:baseline}
+.pnl-calendar .details-label{color:var(--muted);font-size:12px;line-height:1.5}
+.pnl-calendar .details-value{font:600 12px/1.5 var(--mono);font-variant-numeric:tabular-nums;text-align:right;color:var(--ink);white-space:nowrap}
+.pnl-calendar .details-rule{grid-column:1/-1;border-top:1px solid var(--border-light);height:1px;margin:2px 0}
+@keyframes drawer-in{from{opacity:.1;transform:translateY(-3px)}
+to{opacity:1;transform:translateY(0)}}
+@container (max-width: 510px){.pnl-calendar .selected-details{margin-top:8px;padding-top:7px}
+.pnl-calendar .pnl-row strong{font-size:12px}
+.pnl-calendar .pnl-row--total strong{font-size:14px}
+.pnl-calendar .details-value{font-size:11.5px}
+.pnl-calendar .mini-drawer .pnl-row{grid-template-columns:minmax(0,1fr) max-content 14px}}
+@media (prefers-reduced-motion: reduce){.pnl-calendar .drawer-body{animation:none}
+.pnl-calendar .drawer-chevron{transition:none}}
+.pnl-calendar{--select-border:color-mix(in srgb,var(--accent) 55%,var(--border-light));}
+.pnl-calendar .day-btn.selected{border:1px solid var(--select-border);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 9%,transparent);background:color-mix(in srgb,var(--accent) 3%,var(--card))}
+.pnl-calendar .day-btn.selected::after{display:none}
+.pnl-calendar .mini-drawer .pnl-row:hover span{color:var(--accent)}
+.pnl-calendar .mini-drawer .pnl-row strong{color:var(--ink)}
+.pnl-calendar .mini-drawer .pnl-row:hover strong{color:var(--accent)}
+.pnl-calendar .mini-drawer .pnl-row:focus,.pnl-calendar .mini-drawer .pnl-row:focus-visible{outline:none}
+html[data-input=keyboard] .pnl-calendar .mini-drawer .pnl-row:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.pnl-calendar .pnl-row--total strong{font-variant-numeric:tabular-nums}
+.pnl-calendar .mini-drawer[open] .drawer-chevron{transform:rotate(180deg)}
+.pnl-calendar .drawer-chevron{flex-shrink:0}
+
+html,body{margin:0;min-height:100%;background:#fff}
+html[data-theme=dark],html[data-theme=dark] body{background:#131820;color-scheme:dark}

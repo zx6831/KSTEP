@@ -1,0 +1,808 @@
+<!doctype html>
+<html lang="zh-CN" data-view="overview">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<script src="theme_init.js"></script>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' qrc: 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; font-src 'self'">
+<title>KSTEP 刻阶 · 交易工作台</title>
+<link rel="icon" type="image/svg+xml" href="kstep-mark-light.svg">
+<link rel="icon" type="image/svg+xml" href="kstep-mark-dark.svg" media="(prefers-color-scheme: dark)">
+<link rel="stylesheet" href="kstep-theme.css">
+<style>
+:root{--line:#e9ebef;--ink:#171a20;--muted:#9299a4;--green:var(--kstep-up);--red:var(--kstep-down);--aside:312px;--book:224px;font:13px 'Microsoft YaHei UI','Microsoft YaHei',Arial,sans-serif;color:var(--ink)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg)}button,input,select{font:inherit;color:inherit}button{border:0;background:none;cursor:pointer}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #2376df;outline-offset:3px}p,h1,h2,h3{margin:0}svg{display:block}.num{font-family:var(--kstep-numeric-font);font-variant-numeric:tabular-nums}.muted{color:var(--muted)}.up{color:var(--green)}.down{color:var(--red)}.tag,.chip{display:inline-flex;align-items:center;padding:3px 6px;background:var(--surface);color:#828995;border-radius:3px;font-size:9px;white-space:nowrap}.dot{width:5px;height:5px;background:var(--green);border-radius:50%;display:inline-block}.link-btn{padding:0;color:var(--secondary);font-size:10px;white-space:nowrap}.link-btn:hover{text-decoration:underline}
+.app{height:100dvh;min-height:620px;min-width:1056px;display:grid;grid-template-rows:54px minmax(0,1fr) 25px;overflow:hidden}.topnav{display:flex;align-items:center;gap:30px;padding:0 22px;border-bottom:1px solid var(--line);white-space:nowrap}.brand{display:flex;align-items:center;gap:9px;font:700 21px Bahnschrift,Arial;letter-spacing:-.6px}.brand svg{width:24px;height:24px}.navlinks{display:flex;align-self:stretch;gap:26px;align-items:center;font-size:13px;color:var(--muted)}.navlink{height:100%;display:flex;align-items:center;position:relative;cursor:default}.navlink.selected{font-weight:700;color:var(--ink)}.navlink.selected:after{content:'';position:absolute;bottom:0;left:0;right:0;height:2px;background:var(--ink)}.spacer{flex:1;min-width:0}.preview-badge{font-size:11px;color:var(--muted)}.account-route{background:var(--route-bg);border:1px solid var(--route-border);color:#24836b;padding:6px 10px;border-radius:5px;font-size:11px}
+.workspace{display:grid;grid-template-columns:minmax(0,1fr) var(--aside);min-height:0;overflow:hidden}.market-column{display:grid;grid-template-rows:77px minmax(0,1fr);min-width:0;min-height:0}.ticker{display:flex;align-items:center;gap:22px;padding:0 20px;border-bottom:1px solid var(--line);overflow:hidden;white-space:nowrap}.pair-id{display:flex;align-items:center;gap:9px}.coin{height:29px;width:29px;display:grid;place-items:center;border-radius:50%;background:#ff9b22;color:white;font:bold 23px Georgia;transform:rotate(11deg)}.pair-id strong{font:600 18px Bahnschrift,Arial}.pair-id small{font-size:10px;display:block;color:var(--muted);margin-top:4px}.last-price{font:600 25px var(--kstep-numeric-font);letter-spacing:-.5px;line-height:1.1}.last-change{font:11px var(--kstep-numeric-font);margin-top:5px}.quote-metric{display:grid;gap:8px}.quote-metric span{font-size:10px;color:var(--muted)}.quote-metric b{font:13px var(--kstep-numeric-font);white-space:nowrap}.view-toggle{border:1px solid var(--line);border-radius:5px;height:31px;display:flex;align-items:center;gap:7px;padding:0 10px;font-size:11px;white-space:nowrap;background:var(--bg);flex-shrink:0}.view-toggle:hover{background:var(--surface)}.view-toggle svg{width:13px;height:13px}
+.market-grid{min-width:0;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) var(--book);grid-template-rows:minmax(0,1fr) 242px}.market-upper{min-width:0;min-height:0;border-right:1px solid var(--line);overflow:hidden}.overview-view{height:100%;display:grid;grid-template-rows:174px minmax(0,1fr)}.panel-head{height:42px;display:flex;align-items:center;gap:18px;padding:0 18px;border-bottom:1px solid var(--line);white-space:nowrap}.panel-head h2{font-size:13px;font-weight:600}.panel-head small{font-size:10px;color:var(--muted)}.thumbnail{position:relative;border-bottom:1px solid var(--line);overflow:hidden}.thumbnail .panel-head{border:0;height:38px}.thumbnail-graph{position:relative;height:111px;margin:0 20px}.thumbnail-graph svg{height:100%;width:100%}.thumb-caption{display:flex;justify-content:space-between;position:absolute;left:0;right:0;bottom:0;font:10px var(--kstep-numeric-font);color:var(--muted)}.thumb-caption .last{color:#e45461;font-weight:600}.orders-panel{min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden}.orders-panel .panel-head{flex-shrink:0}.mini-meta{padding:4px 7px;color:var(--secondary);background:var(--surface);border-radius:4px;font-size:10px}
+.table-wrap{overflow:auto;min-height:0;flex:1;scrollbar-width:thin;scrollbar-color:#d6d9df transparent}.data-table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:11px;text-align:right}.data-table th{color:var(--muted);font-weight:400;font-size:10px;height:32px;padding:0 14px;background:var(--bg);position:sticky;top:0;z-index:1;border-bottom:1px solid var(--line-soft)}.data-table td{height:43px;padding:0 14px;border-bottom:1px solid var(--line-soft);font-family:var(--kstep-numeric-font);font-variant-numeric:tabular-nums}.data-table th:first-child,.data-table td:first-child{text-align:left}.data-table td:first-child{font-family:'Microsoft YaHei UI',sans-serif;font-weight:500}.data-table tbody tr:hover{background:var(--surface-soft)}.data-table .secondary{display:block;font-size:9px;color:var(--muted);margin-top:5px;font-weight:400}.data-table .direction{font-family:'Microsoft YaHei UI',sans-serif}.table-foot{color:var(--muted);font-size:10px;display:flex;align-items:center;gap:7px;min-height:26px;padding:0 18px;flex-shrink:0}.table-foot .dot{width:4px;height:4px;background:#bbc0c8}.orders-panel .data-table td{height:39px}
+.chart-view{height:100%;min-width:0;display:none;grid-template-rows:42px 29px minmax(0,1fr) 30px}.chart-toolbar{display:flex;align-items:center;padding:0 12px;gap:5px;border-bottom:1px solid var(--line)}.periods{display:flex;gap:3px;flex-shrink:0}.period{height:27px;min-width:31px;padding:0 6px;font-size:11px;color:var(--muted);border-radius:3px}.period.active{color:var(--ink);background:var(--surface-active);font-weight:600}.chart-tools{margin-left:auto;display:flex;gap:2px;align-items:center}.chart-tools button{color:var(--muted);font-size:10px;padding:4px 5px;white-space:nowrap}.chart-tools button[aria-pressed=true]{color:var(--secondary)}.ohlc{font:10px var(--kstep-numeric-font);padding:9px 14px 0;white-space:nowrap;overflow:hidden;color:var(--muted)}.ohlc b{font-weight:500;color:var(--secondary);margin-right:10px}.chart-canvas{min-height:0;min-width:0;overflow:hidden}.chart-canvas svg{width:100%;height:100%}.chart-footer{border-top:1px solid var(--line-soft);padding:0 14px;display:flex;align-items:center;justify-content:space-between;color:var(--muted);font-size:9px;white-space:nowrap}.chart-footer button{font:10px var(--kstep-numeric-font);color:#6c7481}
+.book{grid-column:2;grid-row:1;min-height:0;overflow:hidden;display:grid;grid-template-rows:42px 29px minmax(0,1fr) 44px minmax(0,1fr) 30px}.book .panel-head{padding:0 14px;gap:14px;font-size:12px}.book .panel-head span{font-size:12px;color:var(--muted)}.book .panel-head h2{font-size:13px;position:relative;align-self:stretch;display:flex;align-items:center}.book .panel-head h2:after{position:absolute;content:'';height:2px;width:20px;background:var(--ink);bottom:0;left:0}.book-labels{display:grid;grid-template-columns:1fr 1fr 1fr;padding:8px 13px 0;color:var(--muted);font-size:10px;text-align:right;white-space:nowrap}.book-labels span:first-child{text-align:left}.book-list{overflow:hidden;display:flex;flex-direction:column;justify-content:space-evenly;padding:0 12px;min-height:0}.book-row{position:relative;isolation:isolate;display:grid;grid-template-columns:1fr 1fr 1fr;text-align:right;align-items:center;min-height:17px;font:11px var(--kstep-numeric-font);gap:4px}.book-row span:first-child{text-align:left}.book-row:before{position:absolute;inset:0 0 0 auto;width:var(--depth);background:var(--shade);content:'';z-index:-1}.book-row.ask{--shade:var(--ask-bg)}.book-row.bid{--shade:var(--bid-bg)}.book-row.ask span:first-child{color:var(--red)}.book-row.bid span:first-child{color:var(--green)}.book-price{padding:0 13px;display:flex;gap:8px;align-items:center;border-top:1px solid var(--line-soft);border-bottom:1px solid var(--line-soft)}.book-price strong{font:600 21px var(--kstep-numeric-font);letter-spacing:-.7px}.book-price small{font:10px var(--kstep-numeric-font);color:var(--muted)}.depth-ratio{display:flex;align-items:center;gap:7px;padding:7px 13px;font:10px var(--kstep-numeric-font)}.ratio-track{height:4px;flex:1;background:#f04a57;position:relative}.ratio-track:before{content:'';position:absolute;inset:0 24% 0 0;background:#00b389}
+.bottom-panels{grid-column:1/3;min-height:0;min-width:0;display:flex;flex-direction:column;border-top:1px solid var(--line)}.bottom-tabs{height:43px;min-height:43px;display:flex;gap:22px;align-items:stretch;padding:0 18px;border-bottom:1px solid var(--line-soft);white-space:nowrap;overflow-x:auto;scrollbar-width:none}.bottom-tabs button{font-size:12px;color:var(--muted);position:relative;padding:0;flex-shrink:0}.bottom-tabs button.active{color:var(--ink);font-weight:600}.bottom-tabs button.active:after{content:'';height:2px;width:21px;background:var(--ink);position:absolute;bottom:0;left:0}.bottom-tabs .filter{margin-left:auto;display:flex;align-items:center;gap:5px;font-size:10px;color:var(--muted);white-space:nowrap}.position-table td{height:53px}.pos-name{display:flex;align-items:center;gap:7px;font-size:12px}.pos-chip{font-size:9px;padding:2px 5px;border-radius:3px;font-weight:400;border:1px solid var(--line);color:var(--secondary);background:var(--surface-soft)}.pos-sub{font-size:10px;margin-top:5px;font-weight:400;display:block}.position-table .pnl{font-size:13px;font-weight:500}.pnl-sub,.sub-value{display:block;font-size:9px;color:var(--muted);margin-top:4px}.position-table button{padding:4px 7px;background:var(--surface);border-radius:3px;font-size:10px;color:var(--secondary);margin-left:5px}.history-empty{height:100%;align-items:center;justify-content:center;color:#a4aab4;font-size:11px}
+.side-panel{min-width:0;min-height:0;border-left:1px solid var(--line);overflow:auto;scrollbar-width:thin;scrollbar-color:#d7dce3 transparent}.side-title{height:49px;padding:0 19px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:24px}.side-title strong{height:100%;display:flex;align-items:center;font-size:15px;position:relative}.side-title strong:after{content:'';position:absolute;bottom:0;left:0;width:22px;height:2px;background:var(--ink)}.side-title>span{color:var(--muted);font-size:14px}.order-form{padding:16px 19px 18px}.scope-controls{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:12px}.scope-controls select,.scope-controls button{background:var(--surface);height:31px;border:0;border-radius:5px;text-align:center;font-size:11px;white-space:nowrap;max-width:100%}.scope-controls select{appearance:none;padding:0 12px;cursor:pointer}.scope-controls button:hover{background:var(--surface-active)}.mode-wrap{position:relative}.mode-wrap select{width:100%;text-align-last:center;padding-right:20px}.mode-wrap:after{content:'⌄';position:absolute;right:12px;top:6px;color:#8d949e;pointer-events:none}.open-close{display:grid;grid-template-columns:1fr 1fr;background:var(--surface);border-radius:6px;padding:3px;margin-bottom:12px}.open-close button{height:31px;font-size:12px;color:var(--muted);border-radius:4px}.open-close button.active{background:var(--bg);box-shadow:0 1px 4px #0000000a;color:var(--ink);font-weight:600}.order-type{display:flex;gap:20px;align-items:center;margin-bottom:10px;height:28px}.order-type button{padding:0;height:100%;font-size:12px;color:var(--muted);position:relative}.order-type button.active{color:#171a20;font-weight:600}.order-type button.active:after{content:'';position:absolute;width:18px;height:2px;background:var(--ink);bottom:0;left:0}.maker{font-size:10px;color:var(--muted)}.available{display:flex;align-items:center;justify-content:space-between;color:var(--muted);font-size:10px;margin:7px 0 12px}.available b{font:12px var(--kstep-numeric-font);color:var(--secondary);font-weight:400}.field-label{display:block;font-size:11px;color:var(--muted);margin:11px 0 7px}.field{background:var(--surface);border:1px solid transparent;height:42px;display:flex;align-items:center;border-radius:6px;padding:0 12px;gap:8px}.field:focus-within{border-color:var(--hover-border);background:var(--bg)}.field input{width:100%;min-width:0;border:0;background:transparent;font:17px var(--kstep-numeric-font);outline:none;padding:0;appearance:textfield}.field input::-webkit-inner-spin-button{appearance:none}.field span{font-size:10px;color:var(--muted)}.field button{font-size:10px;color:var(--secondary);padding:0}.field.disabled{opacity:.65}.size-scale{display:flex;align-items:center;justify-content:space-between;margin:17px 7px 15px;position:relative;height:9px}.size-scale:before{position:absolute;content:'';height:2px;background:var(--line);left:0;right:0;top:4px}.size-scale span{width:6px;height:6px;background:var(--slider);transform:rotate(45deg);z-index:1}.size-scale span:first-child{background:var(--muted)}.cost-line{display:flex;justify-content:space-between;margin:8px 0;font-size:10px;color:var(--muted)}.cost-line .num{font-size:11px}.cost-value{display:flex;gap:3px}.trade-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:13px}.trade-actions button{height:52px;border-radius:6px;color:white;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:6px;font-size:13px;font-weight:600}.buy{background:#00ac83}.sell{background:#f04452}.trade-actions button:hover{filter:brightness(.96)}.trade-actions small{font:9px var(--kstep-numeric-font);opacity:.9;font-weight:400}.mock-caption{display:flex;align-items:center;justify-content:space-between;margin:10px 0 0;font-size:9px;color:var(--muted)}
+.risk-preview{margin-top:17px;border-top:1px solid var(--line-soft);padding-top:13px}.risk-title{display:flex;align-items:center;justify-content:space-between;margin-bottom:9px;font-size:11px;color:var(--secondary)}.risk-side{display:flex;gap:3px;background:var(--surface);border-radius:4px;padding:2px}.risk-side button{padding:3px 8px;font-size:10px;color:#a0a6b0;border-radius:3px}.risk-side button.active{background:var(--bg);color:var(--secondary);box-shadow:0 1px 3px #0000000a}.risk-values{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px}.risk-item{display:grid;gap:5px}.risk-item span{font-size:9px;color:var(--muted)}.risk-item b{font:12px var(--kstep-numeric-font);font-weight:400;color:var(--secondary)}.risk-foot{font-size:9px;color:var(--muted);line-height:1.7;margin-top:10px}.account-block{border-top:1px solid var(--line);padding:17px 19px 20px}.account-block h3{font-size:13px;font-weight:600;margin-bottom:15px}.account-balance-label{font-size:10px;color:var(--muted)}.account-balance{font:500 25px var(--kstep-numeric-font);letter-spacing:-.6px;margin:8px 0 16px}.account-balance small{font-size:11px;color:var(--muted);letter-spacing:0;margin-left:4px}.account-row{display:flex;justify-content:space-between;font-size:10px;color:var(--muted);margin:10px 0;gap:8px}.account-row b{font:11px var(--kstep-numeric-font);color:var(--secondary);font-weight:400}.currency{color:var(--muted);font-size:9px}.account-note{font-size:9px;color:var(--muted);margin-top:13px;line-height:1.7}.inline-editor{background:var(--surface);border:1px solid var(--line);border-radius:5px;padding:11px;margin-bottom:12px;font-size:10px}.inline-editor[hidden]{display:none}.inline-editor>p{color:#929aa7;margin:7px 0}.editor-input{display:flex;gap:8px;align-items:center;margin:10px 0}.editor-input input{width:65px;height:29px;background:var(--bg);border:1px solid var(--line);border-radius:3px;padding:0 8px}.editor-actions{display:flex;gap:8px}.editor-actions button{font-size:10px;padding:6px 9px;border-radius:3px;background:var(--bg);border:1px solid var(--line)}.editor-actions button.primary{background:#222831;color:white;border-color:#222831}
+.footer{border-top:1px solid var(--line);display:flex;align-items:center;padding:0 17px;gap:12px;font-size:9px;color:var(--muted);white-space:nowrap}.toast{position:fixed;bottom:40px;right:18px;max-width:282px;padding:12px 15px;background:#242a34;color:white;box-shadow:0 5px 25px #1e293b22;border-radius:6px;font-size:11px;line-height:1.7;z-index:4}.toast[hidden]{display:none}html[data-view=chart] .overview-view{display:none}html[data-view=chart] .chart-view{display:grid}.bottom-orders,.bottom-fills{display:none}.bottom-panels[data-tab=orders] .bottom-positions{display:none}.bottom-panels[data-tab=orders] .bottom-orders{display:block}.bottom-panels[data-tab=fills] .bottom-positions{display:none}.bottom-panels[data-tab=fills] .bottom-fills{display:flex}
+@media(max-width:1350px){:root{--aside:304px;--book:216px}.topnav{gap:22px}.navlinks{gap:21px}.ticker{gap:17px;padding:0 17px}.quote-metric.optional{display:none}.pair-id strong{font-size:16px}.last-price{font-size:23px}.book-row{font-size:10px}.bottom-tabs{gap:20px}.data-table td,.data-table th{padding-left:12px;padding-right:12px}}
+@media(max-height:850px){.book-row:nth-child(8){display:none}.risk-preview{margin-top:14px}.order-form{padding-top:13px}.account-block{padding-top:15px}.market-grid{grid-template-rows:minmax(0,1fr) 222px}.overview-view{grid-template-rows:163px minmax(0,1fr)}.thumbnail-graph{height:103px}.panel-head{height:36px}.orders-panel .panel-head{height:36px}.orders-panel .data-table td{height:32px}.orders-panel .table-foot{display:none}.position-table td{height:47px}.data-table th{height:29px}.bottom-tabs{height:39px;min-height:39px}.trade-actions button{height:49px}}
+
+:root{--bg:#fff;--surface:#f4f5f7;--surface-soft:#fafbfc;--surface-active:#eceff3;--secondary:#697484;--line-soft:#f0f2f5;--hover-border:#b7c0cd;--slider:#cdd2db;--ask-bg:var(--kstep-ask-wash);--bid-bg:var(--kstep-bid-wash);--route-bg:#eef7f4;--route-border:#dcece5;--chart-grid:#edf0f4;--axis-text:#929ba8;color-scheme:light}
+html[data-theme=dark]{--bg:#131820;--surface:#202833;--surface-soft:#181f29;--surface-active:#2b3645;--ink:#e7edf5;--secondary:#abb6c5;--muted:#8895a6;--line:#2b3543;--line-soft:#222c39;--hover-border:#53647c;--slider:#506078;--route-bg:#18332c;--route-border:#2a4d40;--chart-grid:#293342;--axis-text:#8c9aaf;color-scheme:dark}
+.app{grid-template-rows:54px minmax(0,1fr)}
+.side-panel{display:flex;flex-direction:column}
+.side-title,.order-form,.account-block{flex-shrink:0}
+.account-block{padding:15px 19px 16px}
+.account-block h3{margin-bottom:11px}
+.account-balance{margin:6px 0 12px}
+.account-row{font-size:11px;margin:9px 0}
+.account-row b.up{color:var(--green)}
+.account-details{font-size:10px;color:var(--muted);margin-top:12px}
+.account-details summary{cursor:pointer;list-style:none;color:var(--secondary);display:flex;align-items:center;gap:7px}
+.account-details summary:before{content:'›';font-size:14px;line-height:1;transform-origin:center}
+.account-details[open] summary:before{transform:rotate(90deg)}
+.account-details[open] summary{margin-bottom:12px}
+.order-form{padding-bottom:18px}
+.theme-toggle{display:flex;align-items:center;gap:6px;height:28px;padding:0 9px;border:1px solid var(--line);border-radius:5px;font-size:11px;color:var(--secondary)}
+.theme-toggle:hover{background:var(--surface)}
+.theme-icon{font-size:17px;line-height:1}
+.chart-only-title{display:none;margin-right:auto;align-items:baseline;gap:11px;font:600 18px var(--kstep-numeric-font)}
+.chart-only-title small{font:11px 'Microsoft YaHei UI';font-weight:400;color:var(--muted)}
+.chart-only-title b{font-weight:500;font-size:20px}
+#chartFullscreen{display:flex;align-items:center;gap:5px;padding-left:9px;margin-left:5px;border-left:1px solid var(--line);color:var(--secondary)}
+#chartFullscreen svg{width:12px;height:12px}
+.editor-target{display:flex;align-items:center;gap:9px;margin:10px 0}
+.editor-target select{border:1px solid var(--line);border-radius:3px;background:var(--bg);padding:4px 10px}
+.editor-target[hidden]{display:none}
+.editor-actions button.primary{color:var(--bg);background:var(--ink);border-color:var(--ink)}
+html[data-page=chart-only] .app{min-width:640px;min-height:480px}
+html[data-page=chart-only] .workspace{grid-template-columns:minmax(0,1fr)}
+html[data-page=chart-only] .market-column{grid-template-rows:minmax(0,1fr)}
+html[data-page=chart-only] .market-grid{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+html[data-page=chart-only] .market-upper{border-right:0}
+html[data-page=chart-only] .ticker,html[data-page=chart-only] .book,html[data-page=chart-only] .bottom-panels,html[data-page=chart-only] .side-panel,html[data-page=chart-only] .navlinks,html[data-page=chart-only] .brand,html[data-page=chart-only] #chartFullscreen{display:none}
+html[data-page=chart-only] .chart-only-title{display:flex}
+
+button:disabled{cursor:default;opacity:.45}.navlink{padding:0} .history-records{width:100%;height:100%;overflow:auto;display:block}.bridge-empty{padding:30px;text-align:center;color:var(--muted)}#formStatus{font-size:10px;color:var(--red);margin-top:8px} .size-scale span{cursor:pointer}.size-scale[aria-disabled=true]{opacity:.4;pointer-events:none}.chart-canvas{touch-action:none;cursor:crosshair}.chart-canvas.dragging{cursor:grabbing}#symbolFilter{accent-color:var(--green)}
+
+/* Panel visibility has one owner; record-table classes must never override it. */
+.bottom-panels>[data-panel]{height:auto;min-height:0;flex:1;overflow:auto;display:block}
+.bottom-panels>[data-panel][hidden]{display:none!important}
+.order-type button.active{color:var(--ink)}
+html[data-page=chart-only] .topnav>.spacer{display:none}
+.system-log-message{white-space:pre-wrap;word-break:break-word;text-align:left}
+
+:root{--cursor-bg:#20252d;--cursor-ink:#fff}
+html[data-theme=dark]{--cursor-bg:#46566d;--cursor-ink:#fff}
+.side-title .side-tab{height:100%;display:flex;align-items:center;font-size:15px;position:relative;padding:0;color:var(--muted)}
+.side-title .side-tab.active{font-weight:600;color:var(--ink)}
+.side-title .side-tab.active:after{content:'';position:absolute;bottom:0;left:0;width:22px;height:2px;background:var(--ink)}
+#orderForm[hidden],#strategyPanel[hidden]{display:none!important}
+.strategy-panel{padding:16px 19px;flex-shrink:0}
+.strategy-panel select{width:100%;padding:9px;border:1px solid var(--line);background:var(--surface);border-radius:4px;margin-bottom:12px}
+.strategy-panel h3{font-size:16px;overflow-wrap:anywhere;margin-bottom:8px}
+.strategy-status{font-size:11px;margin:8px 0 16px}
+.strategy-row{display:flex;justify-content:space-between;gap:12px;font-size:11px;margin:10px 0}
+.strategy-row>span{color:var(--muted);flex-shrink:0;max-width:48%;overflow-wrap:anywhere}
+.strategy-row>b{font-family:Bahnschrift,'Microsoft YaHei UI';font-weight:400;text-align:right;overflow-wrap:anywhere;min-width:0}
+.strategy-panel h4{margin:17px 0 10px;font-size:12px}
+.strategy-parameters{font-size:11px;margin-top:16px}
+.strategy-parameters summary{cursor:pointer;color:var(--secondary)}
+.account-actions{float:right;display:flex;gap:12px}
+
+/* Continuous sizing and scoped close ticket; approved base tokens retained. */
+.scope-controls[hidden],#closeSelection[hidden],#closeSizing[hidden],#sizeSide[hidden],#quantityField[hidden],#percentField[hidden],#quantityLabel[hidden],#closeQuantity[hidden],#sizeScale[hidden],.cost-line[hidden],.available[hidden],.trade-actions button[hidden]{display:none!important}
+#closePosition{width:100%;height:37px;border:1px solid var(--line);border-radius:5px;background:var(--surface);padding:0 10px;font:11px 'Microsoft YaHei UI';color:var(--ink)}
+.close-summary{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;font-size:10px;margin:9px 0 12px;color:var(--muted)}
+.close-summary b{font:11px var(--kstep-numeric-font);color:var(--ink);margin-left:5px}
+.close-sizing{display:flex;gap:14px;margin:11px 0 7px;font-size:11px;color:var(--muted)}
+.close-sizing button{padding:0 0 5px;border-bottom:2px solid transparent}
+.close-sizing button.active{color:var(--ink);border-color:var(--ink)}
+.quantity-heading{display:flex;align-items:center;justify-content:space-between}
+#sizeSide{display:flex;gap:12px;font-size:10px;color:var(--muted)}
+#sizeSide button{padding:0}
+#sizeSide button.active{color:var(--ink)}
+.percent-field{margin-top:8px}
+.close-quantity{display:flex;justify-content:space-between;font-size:10px;color:var(--muted);margin-bottom:9px}
+.close-quantity b{font:11px var(--kstep-numeric-font);color:var(--ink)}
+.trade-actions.single{grid-template-columns:1fr}
+.size-scale{height:24px;margin:12px 7px 10px;--portion:0%;touch-action:none}
+.size-scale:before{top:11px}
+.size-scale>span{pointer-events:none}
+.size-scale .size-fill{position:absolute;left:0;top:11px;height:2px;width:var(--portion);background:var(--ink);pointer-events:none}
+.size-scale .size-thumb{position:absolute;left:var(--portion);top:8px;width:8px;height:8px;background:var(--ink);transform:translateX(-50%) rotate(45deg);pointer-events:none;z-index:2}
+.size-scale input{appearance:none;-webkit-appearance:none;position:absolute;inset:0;width:100%;height:24px;margin:0;opacity:0;cursor:ew-resize;z-index:3;touch-action:none}
+.size-scale input:focus-visible{opacity:.18;outline:2px solid var(--ink);outline-offset:3px}
+.size-scale output{display:none;position:absolute;left:clamp(20px,var(--portion),calc(100% - 20px));bottom:31px;transform:translateX(-50%);padding:4px 8px;background:var(--cursor-bg);color:var(--cursor-ink);border-radius:4px;font:11px var(--kstep-numeric-font);pointer-events:none;z-index:5}
+.size-scale output:after{content:'';position:absolute;left:50%;top:100%;transform:translateX(-50%);border:4px solid transparent;border-top-color:var(--cursor-bg)}
+.size-scale:hover output,.size-scale.dragging output,.size-scale:focus-within output{display:block}
+#sizeScale{
+ --size-inset:14px;
+ --size-track-gap:6px;
+ --size-thumb-x:calc(var(--size-inset) + (100% - 2 * var(--size-inset)) * var(--size-position,0));
+ height:30px;margin-inline:0;isolation:isolate;justify-content:initial;
+}
+#sizeScale:before{
+ inset:var(--size-track-gap) 0;height:auto;border:1px solid var(--line);border-radius:7px;
+ background:linear-gradient(90deg,var(--size-accent,var(--secondary)) -52%,transparent var(--size-thumb-x)),var(--surface);
+}
+#sizeScale .size-quantum{
+ display:block;position:absolute;inset:calc(var(--size-track-gap) + 1px) 1px;
+ width:calc(100% - 2px);height:calc(100% - 2 * (var(--size-track-gap) + 1px));
+ border-radius:6px;pointer-events:none;
+}
+#sizeScale>span{
+ position:absolute;top:50%;left:calc(var(--size-inset) + (100% - 2 * var(--size-inset)) * var(--size-stop,0));
+ width:4px;height:4px;border-radius:50%;background:color-mix(in srgb,var(--ink) 28%,transparent);
+ transform:translate(-50%,-50%);transition:opacity 130ms ease;
+}
+#sizeScale>span:nth-of-type(2){--size-stop:.25}
+#sizeScale>span:nth-of-type(3){--size-stop:.5}
+#sizeScale>span:nth-of-type(4){--size-stop:.75}
+#sizeScale>span:nth-of-type(5){--size-stop:1}
+#sizeScale>span[data-reached=true]{opacity:0}
+#sizeScale .size-fill{display:none}
+#sizeScale .size-thumb{
+ left:var(--size-thumb-x);top:50%;width:22px;height:22px;border-radius:6px;
+ border:1px solid var(--size-accent,var(--secondary));background:white;
+ box-shadow:0 2px 6px #0f172a33,0 0 0 .5px #0f172a1a;
+ transform:translate(-50%,-50%);display:grid;place-items:center;
+ transition:left 165ms cubic-bezier(.22,1.05,.36,1),scale 90ms ease-out;
+}
+#sizeScale .size-thumb:after{
+ content:'';width:2px;height:8px;border-radius:2px;background:#0f172a47;
+}
+#sizeScale.dragging .size-thumb{transition-property:scale;scale:1.03}
+#sizeScale input{height:100%;cursor:grab}
+#sizeScale.dragging input{cursor:grabbing}
+#priceField:focus-within,#quantityField:focus-within{border-color:transparent;background:var(--surface)}
+#priceInput:focus-visible,#quantityInput:focus-visible{outline:none}
+#sizeScale input:focus-visible{opacity:0;outline:none}
+#sizeScale output{left:clamp(20px,var(--size-thumb-x),calc(100% - 20px));bottom:calc(100% + 7px)}
+@media(prefers-reduced-motion:reduce){
+ #sizeScale .size-thumb,#sizeScale>span{transition:none}
+}
+#priceInput:disabled{color:var(--ink);-webkit-text-fill-color:var(--ink)}
+#closeSelection>.field-label{display:none}#closeSelection{margin-top:3px}.close-summary{margin:6px 0 9px}
+
+/* Scoped, theme-aware popovers stay inside the order rail. */
+#marginMode[hidden],#editorSide[hidden],#modeMenu[hidden],#quantityRule[hidden]{display:none!important}
+.trade-actions button{height:36px;gap:0;font-size:13px}
+.quantity-rule{display:block;font:11px Bahnschrift,'Microsoft YaHei UI';color:var(--muted);margin-top:8px;float:right}
+.scope-controls{position:relative}
+.mode-wrap:after{display:none}
+#marginModeButton{width:100%;display:flex;align-items:center;justify-content:center;position:relative;padding-right:15px;color:var(--ink)}
+#marginModeButton svg{position:absolute;right:10px;top:50%;transform:translateY(-50%);width:12px;height:12px;color:var(--muted);transition:transform .15s}
+#marginModeButton[aria-expanded=true] svg{transform:translateY(-50%) rotate(180deg)}
+.scope-menu{position:absolute;top:calc(100% + 7px);left:0;min-width:160px;padding:5px;border:1px solid var(--line);border-radius:8px;background:var(--bg);box-shadow:0 8px 26px #00000024;z-index:12}
+#modeMenu button{display:flex;align-items:center;justify-content:space-between;width:100%;height:36px;padding:0 12px;background:transparent;color:var(--secondary);font-size:12px}
+#modeMenu button:hover,#modeMenu button[aria-checked=true]{background:var(--surface);color:var(--ink)}
+#modeMenu .menu-check{visibility:hidden;color:var(--green)}
+#modeMenu [aria-checked=true] .menu-check{visibility:visible}
+#leverageEditor{position:absolute;top:calc(100% + 7px);left:0;right:0;z-index:11;padding:14px;border:1px solid var(--line);border-radius:8px;background:var(--bg);box-shadow:0 8px 26px #00000024;margin:0}
+.editor-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:5px}
+.editor-head strong{font-size:13px;color:var(--ink)}
+#editorClose{height:22px;width:22px;padding:0;background:transparent;color:var(--muted);font-size:18px;line-height:1}
+.editor-scope{font-size:10px;color:var(--muted);margin-bottom:12px}
+#leverageEditor .editor-input{display:block;margin:12px 0}
+#leverageEditor .editor-input label{display:block;font-size:10px;color:var(--muted);margin-bottom:8px}
+.editor-number{display:flex;align-items:center;height:40px;border:1px solid var(--line);border-radius:5px;background:var(--surface);padding:0 6px;gap:5px}
+.editor-number #leverageInput{width:100%;min-width:0;border:0;background:transparent;padding:0;text-align:center;outline:none;font:22px var(--kstep-numeric-font);color:var(--ink);appearance:textfield}
+#leverageInput::-webkit-inner-spin-button{appearance:none}
+#leverageEditor .editor-number button{flex-shrink:0;width:24px;height:27px;padding:0;background:transparent;font-size:18px;color:var(--secondary)}
+.editor-number>span{font-size:12px;color:var(--muted)}
+.editor-side{display:grid;grid-template-columns:1fr 1fr;background:var(--surface);padding:3px;border-radius:5px;flex:1}
+#leverageEditor .editor-side button{background:transparent;font-size:11px;height:25px;color:var(--muted)}
+#leverageEditor .editor-side button.active{background:var(--bg);color:var(--ink);box-shadow:0 1px 3px #00000012}
+#leverageEditor .editor-actions{gap:8px;display:flex}
+#leverageEditor #applyLeverage{flex:1;height:32px;background:var(--accent);color:#fff;border:0;border-radius:6px;font-size:12px;font-weight:600}
+html[data-theme=dark] #leverageEditor #applyLeverage{color:#071a15}
+#leverageEditor #cancelLeverage{height:32px;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--secondary);font-size:12px}
+.quantity-rule{float:none;margin:6px 0 0;line-height:12px}
+.data-table td{padding:6px 14px}.order-tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}.order-tag{display:inline-flex;align-items:center;padding:2px 5px;border:1px solid var(--line);border-radius:3px;background:var(--surface-soft);color:var(--secondary);font-size:10px;line-height:14px;white-space:nowrap}.order-tag.up{color:var(--green,#00ad85)}.order-tag.down{color:var(--red,#f24857)}</style>
+<link rel="stylesheet" href="loading_skeleton.css">
+<script src="live.js"></script>
+</head>
+<body>
+<div id="terminalSkeleton" class="shimmer-skeleton--terminal" role="status" aria-label="正在连接交易终端">
+  <div class="terminal-skeleton-nav" aria-hidden="true">
+    <div class="sk-brand-group">
+      <div class="sk-bone sk-brand-mark"></div>
+      <div class="sk-bone sk-brand-text"></div>
+    </div>
+    <div class="sk-nav-group">
+      <div class="sk-nav-item"><div class="sk-bone sk-nav-ic"></div><div class="sk-bone sk-nav-lb"></div></div>
+      <div class="sk-nav-item"><div class="sk-bone sk-nav-ic"></div><div class="sk-bone sk-nav-lb sk-nav-lb--wide"></div></div>
+      <div class="sk-nav-item"><div class="sk-bone sk-nav-ic"></div><div class="sk-bone sk-nav-lb"></div></div>
+      <div class="sk-nav-item"><div class="sk-bone sk-nav-ic"></div><div class="sk-bone sk-nav-lb sk-nav-lb--wide"></div></div>
+    </div>
+    <div class="sk-bone sk-chart-title"></div>
+    <div class="sk-bone sk-chart-price"></div>
+    <div class="sk-spacer"></div>
+    <div class="sk-bone sk-bone--circle sk-nav-theme"></div>
+    <div class="sk-bone sk-bone--pill sk-nav-pill"></div>
+  </div>
+  <div class="terminal-skeleton-chart" aria-hidden="true">
+    <div class="terminal-skeleton-chart-toolbar">
+      <div class="sk-bone sk-period"></div>
+      <div class="sk-bone sk-period"></div>
+      <div class="sk-bone sk-bone--strong sk-period"></div>
+      <div class="sk-bone sk-period"></div>
+      <div class="sk-bone sk-period"></div>
+      <div class="sk-bone sk-period"></div>
+      <div class="sk-spacer"></div>
+      <div class="sk-bone sk-chart-tool"></div>
+      <div class="sk-bone sk-chart-tool"></div>
+      <div class="sk-bone sk-chart-tool"></div>
+    </div>
+    <div class="terminal-skeleton-chart-ohlc">
+      <div class="sk-bone sk-ohlc-line"></div>
+    </div>
+    <div class="terminal-skeleton-chart-body">
+      <div class="terminal-skeleton-chart-plot">
+        <div class="sk-kline-plot">
+          <div class="sk-candle" style="margin-top:46%;height:28%"></div>
+          <div class="sk-candle" style="margin-top:38%;height:32%"></div>
+          <div class="sk-candle" style="margin-top:32%;height:26%"></div>
+          <div class="sk-candle" style="margin-top:40%;height:30%"></div>
+          <div class="sk-candle" style="margin-top:28%;height:34%"></div>
+          <div class="sk-candle" style="margin-top:22%;height:28%"></div>
+          <div class="sk-candle" style="margin-top:26%;height:25%"></div>
+          <div class="sk-candle" style="margin-top:18%;height:32%"></div>
+          <div class="sk-candle" style="margin-top:14%;height:26%"></div>
+          <div class="sk-candle" style="margin-top:22%;height:30%"></div>
+          <div class="sk-candle" style="margin-top:28%;height:28%"></div>
+          <div class="sk-candle" style="margin-top:18%;height:26%"></div>
+          <div class="sk-candle" style="margin-top:12%;height:28%"></div>
+          <div class="sk-candle" style="margin-top:18%;height:30%"></div>
+          <div class="sk-candle" style="margin-top:24%;height:28%"></div>
+          <div class="sk-candle" style="margin-top:30%;height:32%"></div>
+          <div class="sk-candle" style="margin-top:22%;height:26%"></div>
+          <div class="sk-candle" style="margin-top:16%;height:28%"></div>
+        </div>
+        <div class="sk-volume-plot">
+          <div class="sk-vol-bar" style="height:46%"></div>
+          <div class="sk-vol-bar" style="height:72%"></div>
+          <div class="sk-vol-bar" style="height:38%"></div>
+          <div class="sk-vol-bar" style="height:64%"></div>
+          <div class="sk-vol-bar" style="height:82%"></div>
+          <div class="sk-vol-bar" style="height:48%"></div>
+          <div class="sk-vol-bar" style="height:56%"></div>
+          <div class="sk-vol-bar" style="height:76%"></div>
+          <div class="sk-vol-bar" style="height:42%"></div>
+          <div class="sk-vol-bar" style="height:68%"></div>
+          <div class="sk-vol-bar" style="height:54%"></div>
+          <div class="sk-vol-bar" style="height:88%"></div>
+          <div class="sk-vol-bar" style="height:44%"></div>
+          <div class="sk-vol-bar" style="height:60%"></div>
+          <div class="sk-vol-bar" style="height:50%"></div>
+          <div class="sk-vol-bar" style="height:74%"></div>
+          <div class="sk-vol-bar" style="height:40%"></div>
+          <div class="sk-vol-bar" style="height:62%"></div>
+        </div>
+        <div class="terminal-skeleton-chart-xaxis">
+          <div class="sk-bone sk-axis-tick"></div>
+          <div class="sk-bone sk-axis-tick"></div>
+          <div class="sk-bone sk-axis-tick"></div>
+          <div class="sk-bone sk-axis-tick"></div>
+          <div class="sk-bone sk-axis-tick"></div>
+        </div>
+      </div>
+      <div class="terminal-skeleton-chart-yaxis">
+        <div class="sk-bone sk-axis-label"></div>
+        <div class="sk-bone sk-axis-label"></div>
+        <div class="sk-bone sk-axis-label"></div>
+        <div class="sk-bone sk-axis-label"></div>
+        <div class="sk-bone sk-axis-label"></div>
+      </div>
+    </div>
+    <div class="terminal-skeleton-chart-footer">
+      <div class="sk-bone sk-footer-left"></div>
+      <div class="sk-bone sk-footer-mid"></div>
+      <div class="sk-bone sk-footer-right"></div>
+    </div>
+  </div>
+  <div class="terminal-skeleton-workspace" aria-hidden="true">
+    <div class="terminal-skeleton-market">
+      <div class="terminal-skeleton-markets">
+        <div class="sk-markets-toolbar">
+          <div class="sk-seg-tabs">
+            <div class="sk-bone sk-bone--strong sk-seg-tab-active"></div>
+            <div class="sk-seg-tab-idle"></div>
+          </div>
+          <div class="sk-bone sk-bone--circle sk-search-icon"></div>
+        </div>
+        <div class="sk-markets-table">
+          <div class="sk-markets-head">
+            <div class="sk-cell"><div class="sk-bone sk-th" style="width:44px"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-th" style="width:42px"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-th" style="width:42px"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-th" style="width:42px"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-th" style="width:42px"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-th" style="width:42px"></div></div>
+            <div class="sk-cell sk-cell--center"><div class="sk-bone sk-th" style="width:58px"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-th" style="width:32px"></div></div>
+          </div>
+          <div class="sk-markets-row">
+            <div class="sk-cell"><div class="sk-bone sk-bone--soft sk-star"></div><div class="sk-bone sk-bone--circle sk-coin"></div><div class="sk-bone sk-sym"></div><div class="sk-bone sk-bone--soft sk-tag"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-num"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-num sk-num--sm"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-num sk-num--md"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-num sk-num--md"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-num sk-num--sm"></div></div>
+            <div class="sk-cell sk-cell--center"><div class="sk-spark-line"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-bone--pill sk-action-pill"></div></div>
+          </div>
+          <div class="sk-markets-row">
+            <div class="sk-cell"><div class="sk-bone sk-bone--soft sk-star"></div><div class="sk-bone sk-bone--circle sk-coin"></div><div class="sk-bone sk-sym sk-sym--short"></div><div class="sk-bone sk-bone--soft sk-tag"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-num sk-num--md"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-num sk-num--sm"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-num sk-num--md"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-num sk-num--md"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-num sk-num--sm"></div></div>
+            <div class="sk-cell sk-cell--center"><div class="sk-spark-line"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-bone--pill sk-action-pill"></div></div>
+          </div>
+          <div class="sk-markets-row">
+            <div class="sk-cell"><div class="sk-bone sk-bone--soft sk-star"></div><div class="sk-bone sk-bone--circle sk-coin"></div><div class="sk-bone sk-sym"></div><div class="sk-bone sk-bone--soft sk-tag"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-num"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-num sk-num--sm"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-num sk-num--md"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-num sk-num--md"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-num sk-num--sm"></div></div>
+            <div class="sk-cell sk-cell--center"><div class="sk-spark-line"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-bone--pill sk-action-pill"></div></div>
+          </div>
+          <div class="sk-markets-row">
+            <div class="sk-cell"><div class="sk-bone sk-bone--soft sk-star"></div><div class="sk-bone sk-bone--circle sk-coin"></div><div class="sk-bone sk-sym sk-sym--long"></div><div class="sk-bone sk-bone--soft sk-tag"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-num sk-num--md"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-num sk-num--sm"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-num sk-num--md"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-num sk-num--md"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-num sk-num--sm"></div></div>
+            <div class="sk-cell sk-cell--center"><div class="sk-spark-line"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-bone--pill sk-action-pill"></div></div>
+          </div>
+          <div class="sk-markets-row">
+            <div class="sk-cell"><div class="sk-bone sk-bone--soft sk-star"></div><div class="sk-bone sk-bone--circle sk-coin"></div><div class="sk-bone sk-sym sk-sym--short"></div><div class="sk-bone sk-bone--soft sk-tag"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-num"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-num sk-num--sm"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-num sk-num--md"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-num sk-num--md"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-num sk-num--sm"></div></div>
+            <div class="sk-cell sk-cell--center"><div class="sk-spark-line"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-bone--pill sk-action-pill"></div></div>
+          </div>
+          <div class="sk-markets-row">
+            <div class="sk-cell"><div class="sk-bone sk-bone--soft sk-star"></div><div class="sk-bone sk-bone--circle sk-coin"></div><div class="sk-bone sk-sym"></div><div class="sk-bone sk-bone--soft sk-tag"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-num sk-num--md"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-num sk-num--sm"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-num sk-num--md"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-num sk-num--md"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-num sk-num--sm"></div></div>
+            <div class="sk-cell sk-cell--center"><div class="sk-spark-line"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-bone--pill sk-action-pill"></div></div>
+          </div>
+          <div class="sk-markets-row">
+            <div class="sk-cell"><div class="sk-bone sk-bone--soft sk-star"></div><div class="sk-bone sk-bone--circle sk-coin"></div><div class="sk-bone sk-sym sk-sym--short"></div><div class="sk-bone sk-bone--soft sk-tag"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-num"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-num sk-num--sm"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-num sk-num--md"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-num sk-num--md"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-num sk-num--sm"></div></div>
+            <div class="sk-cell sk-cell--center"><div class="sk-spark-line"></div></div>
+            <div class="sk-cell"><div class="sk-bone sk-bone--pill sk-action-pill"></div></div>
+          </div>
+        </div>
+      </div>
+      <div class="terminal-skeleton-bottom">
+        <div class="sk-bottom-tabs">
+          <div class="sk-bone sk-bone--strong sk-tab-stub" style="width:52px"></div>
+          <div class="sk-bone sk-tab-stub" style="width:66px"></div>
+          <div class="sk-bone sk-tab-stub" style="width:54px"></div>
+          <div class="sk-bone sk-tab-stub" style="width:54px"></div>
+          <div class="sk-bone sk-tab-stub" style="width:54px"></div>
+          <div class="sk-spacer"></div>
+          <div class="sk-bone sk-bone--soft sk-filter-stub"></div>
+        </div>
+        <div class="sk-pos-head">
+          <div><div class="sk-bone sk-th" style="width:76px"></div></div>
+          <div><div class="sk-bone sk-th" style="width:34px"></div></div>
+          <div><div class="sk-bone sk-th" style="width:48px"></div></div>
+          <div><div class="sk-bone sk-th" style="width:52px"></div></div>
+          <div><div class="sk-bone sk-th" style="width:60px"></div></div>
+          <div><div class="sk-bone sk-th" style="width:44px"></div></div>
+          <div><div class="sk-bone sk-th" style="width:54px"></div></div>
+          <div><div class="sk-bone sk-th" style="width:44px"></div></div>
+          <div><div class="sk-bone sk-th" style="width:32px"></div></div>
+        </div>
+        <div class="sk-pos-row">
+          <div><div class="sk-bone" style="width:96px;height:12px"></div><div class="sk-bone sk-bone--soft" style="width:68px;height:9px"></div></div>
+          <div><div class="sk-bone sk-num sk-num--sm"></div></div>
+          <div><div class="sk-bone sk-num sk-num--md"></div></div>
+          <div><div class="sk-bone sk-num"></div></div>
+          <div><div class="sk-bone sk-num sk-num--md"></div></div>
+          <div><div class="sk-bone sk-num sk-num--sm"></div></div>
+          <div><div class="sk-bone sk-num sk-num--md"></div></div>
+          <div><div class="sk-bone sk-num sk-num--sm"></div></div>
+          <div><div class="sk-bone sk-pos-btn"></div><div class="sk-bone sk-pos-btn"></div></div>
+        </div>
+        <div class="sk-pos-row">
+          <div><div class="sk-bone" style="width:84px;height:12px"></div><div class="sk-bone sk-bone--soft" style="width:62px;height:9px"></div></div>
+          <div><div class="sk-bone sk-num sk-num--sm"></div></div>
+          <div><div class="sk-bone sk-num sk-num--md"></div></div>
+          <div><div class="sk-bone sk-num"></div></div>
+          <div><div class="sk-bone sk-num sk-num--md"></div></div>
+          <div><div class="sk-bone sk-num sk-num--sm"></div></div>
+          <div><div class="sk-bone sk-num sk-num--md"></div></div>
+          <div><div class="sk-bone sk-num sk-num--sm"></div></div>
+          <div><div class="sk-bone sk-pos-btn"></div><div class="sk-bone sk-pos-btn"></div></div>
+        </div>
+        <div class="sk-pos-row">
+          <div><div class="sk-bone" style="width:90px;height:12px"></div><div class="sk-bone sk-bone--soft" style="width:64px;height:9px"></div></div>
+          <div><div class="sk-bone sk-num sk-num--sm"></div></div>
+          <div><div class="sk-bone sk-num sk-num--md"></div></div>
+          <div><div class="sk-bone sk-num"></div></div>
+          <div><div class="sk-bone sk-num sk-num--md"></div></div>
+          <div><div class="sk-bone sk-num sk-num--sm"></div></div>
+          <div><div class="sk-bone sk-num sk-num--md"></div></div>
+          <div><div class="sk-bone sk-num sk-num--sm"></div></div>
+          <div><div class="sk-bone sk-pos-btn"></div><div class="sk-bone sk-pos-btn"></div></div>
+        </div>
+      </div>
+    </div>
+    <div class="terminal-skeleton-rail">
+      <div class="sk-rail-header">
+        <div class="sk-bone sk-bone--strong" style="width:36px;height:14px"></div>
+        <div class="sk-bone" style="width:36px;height:14px"></div>
+      </div>
+      <div class="sk-rail-form">
+        <div class="sk-rail-kv">
+          <div class="sk-bone sk-bone--soft" style="width:52px;height:10px"></div>
+          <div class="sk-bone" style="width:78px;height:12px"></div>
+        </div>
+        <div class="sk-rail-seg">
+          <div class="sk-bone sk-bone--strong sk-rail-seg-active"></div>
+          <div></div>
+        </div>
+        <div class="sk-rail-2col">
+          <div class="sk-bone sk-rail-scope"></div>
+          <div class="sk-bone sk-rail-scope"></div>
+        </div>
+        <div class="sk-rail-kv" style="margin-top:2px">
+          <div style="display:flex;gap:16px"><div class="sk-bone sk-bone--strong" style="width:32px;height:11px"></div><div class="sk-bone" style="width:32px;height:11px"></div></div>
+          <div class="sk-bone sk-bone--soft" style="width:74px;height:10px"></div>
+        </div>
+        <div class="sk-bone sk-bone--soft" style="width:36px;height:10px"></div>
+        <div class="sk-bone sk-rail-field"></div>
+        <div class="sk-bone sk-bone--soft" style="width:36px;height:10px"></div>
+        <div class="sk-bone sk-rail-field"></div>
+        <div class="sk-rail-slider">
+          <span class="sk-rail-dot"></span><span class="sk-rail-dot"></span><span class="sk-rail-dot"></span><span class="sk-rail-dot"></span><span class="sk-rail-dot"></span>
+        </div>
+        <div class="sk-rail-kv">
+          <div class="sk-bone sk-bone--soft" style="width:68px;height:10px"></div>
+          <div class="sk-bone" style="width:62px;height:10px"></div>
+        </div>
+        <div class="sk-rail-kv">
+          <div class="sk-bone sk-bone--soft" style="width:78px;height:10px"></div>
+          <div class="sk-bone" style="width:84px;height:10px"></div>
+        </div>
+        <div class="sk-rail-2col" style="margin-top:4px;gap:8px">
+          <div class="sk-bone sk-bone--pill sk-rail-cta"></div>
+          <div class="sk-bone sk-bone--pill sk-rail-cta"></div>
+        </div>
+      </div>
+      <div class="sk-rail-account">
+        <div class="sk-rail-kv">
+          <div class="sk-bone sk-bone--strong" style="width:52px;height:13px"></div>
+          <div style="display:flex;gap:10px"><div class="sk-bone sk-bone--soft" style="width:44px;height:10px"></div><div class="sk-bone sk-bone--soft" style="width:26px;height:10px"></div></div>
+        </div>
+        <div class="sk-bone sk-bone--soft" style="width:48px;height:10px"></div>
+        <div class="sk-bone sk-rail-equity"></div>
+        <div class="sk-rail-kv"><div class="sk-bone sk-bone--soft" style="width:54px;height:10px"></div><div class="sk-bone" style="width:76px;height:10px"></div></div>
+        <div class="sk-rail-kv"><div class="sk-bone sk-bone--soft" style="width:60px;height:10px"></div><div class="sk-bone" style="width:68px;height:10px"></div></div>
+        <div class="sk-rail-kv"><div class="sk-bone sk-bone--soft" style="width:54px;height:10px"></div><div class="sk-bone" style="width:72px;height:10px"></div></div>
+      </div>
+    </div>
+  </div>
+</div><div class="app">
+<header class="topnav">
+  <div class="brand" aria-label="KSTEP 刻阶">
+    <img class="brand-mark brand-mark-light" src="kstep-mark-light.svg" width="24" height="24" alt="">
+    <img class="brand-mark brand-mark-dark" src="kstep-mark-dark.svg" width="24" height="24" alt="">
+    <span class="brand-wordmark"><span>KSTEP</span><span class="brand-chinese">刻阶</span></span>
+  </div>
+  <nav class="navlinks" aria-label="工作台导航">
+    <span class="navlink" aria-current="page"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 7.4 8 2.8l5.5 4.6V13a1 1 0 0 1-1 1h-3v-3.5h-3V14h-3a1 1 0 0 1-1-1V7.4Z"/></svg><span>首页</span></span>
+    <button class="navlink" type="button" data-nav="cta"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" aria-hidden="true"><path d="M5 2.5v11M11 2.5v11"/><circle cx="5" cy="6" r="1.4" fill="var(--bg)"/><circle cx="11" cy="10" r="1.4" fill="var(--bg)"/></svg><span>CTA 策略</span></button>
+    <button class="navlink" type="button" data-nav="backtest"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5h4M7 2.5v3.3l-3.2 5.9a1.1 1.1 0 0 0 .96 1.6h6.48a1.1 1.1 0 0 0 .96-1.6L9 5.8V2.5"/></svg><span>回测</span></button>
+    <button class="navlink" type="button" data-nav="data"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="8" cy="4.2" rx="4.5" ry="1.7"/><path d="M3.5 4.2v7.6c0 .94 2.01 1.7 4.5 1.7s4.5-.76 4.5-1.7V4.2M3.5 8c0 .94 2.01 1.7 4.5 1.7s4.5-.76 4.5-1.7"/></svg><span>数据管理</span></button>
+  </nav>
+  <div class="spacer"></div>
+  <span class="chart-only-title">BTCUSDT <small>永续</small> <b class="num">—</b></span>
+  <button class="theme-toggle" id="themeToggle" type="button" title="切换到深色主题" aria-label="切换到深色主题"><span class="theme-icon" aria-hidden="true">☾</span><span class="theme-label">深色</span></button>
+  <button type="button" class="account-route" id="accountRoute"><span class="dot" aria-hidden="true"></span> 模拟账户1</button>
+</header>
+<div class="workspace" id="tradeWorkspace">
+<main class="market-column">
+<div id="marketReveal" class="market-reveal" aria-hidden="true" hidden><div class="market-reveal-shade"></div></div>
+<section class="ticker" aria-label="合约行情"><div class="pair-picker"><div class="pair-id"><span class="coin" id="activeCoinBadge">₿</span><div><strong class="pair-title">BTCUSDT</strong><small>USDT 永续合约</small></div></div></div><div><div class="last-price num">—</div><div class="last-change down">—</div></div><div class="quote-metric"><span>24h 最高</span><b>—</b></div><div class="quote-metric"><span>24h 最低</span><b>—</b></div><div class="quote-metric"><span id="volume24hLabel">24h 成交量 BTC</span><b>—</b></div><div class="quote-metric turnover-metric"><span>24h 成交额 USDT</span><b id="turnover24h">—</b></div><div class="quote-metric optional"><span>资金费率 / 倒计时</span><b><em class="up" style="font-style:normal">+0.0024%</em>—</b></div><div class="spacer"></div><button class="view-toggle" id="viewToggle" type="button" aria-expanded="false" aria-controls="chartView"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.4"><path class="view-toggle-expand" d="M6 2H2v4M10 2h4v4M2 10v4h4M14 10v4h-4"/><path class="view-toggle-collapse" d="M2 6h4V2M14 6h-4V2M2 10h4v4M14 10h-4v4"/></svg><span>展开 K 线</span></button></section>
+<div class="market-grid">
+<section id="marketsView" class="markets-view" aria-label="合约市场行情">
+  <div class="markets-toolbar">
+    <div class="symbol-tabs" role="tablist" aria-label="合约筛选">
+      <button type="button" role="tab" data-symbol-tab="all" aria-selected="true" class="active">全部 <span id="symbolAllCount">0</span></button>
+      <button type="button" role="tab" data-symbol-tab="fav" aria-selected="false">自选 <span id="symbolFavCount">0</span></button>
+    </div>
+    <div class="symbol-search-wrap" id="symbolSearchWrap" data-open="false"><button type="button" class="symbol-search-trigger" id="symbolSearchTrigger" aria-label="搜索交易对" aria-expanded="false" aria-controls="symbolSearch" title="搜索交易对"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.25" cy="7.25" r="4.75"/><path d="m11 11 2.75 2.75"/></svg></button><input id="symbolSearch" type="search" placeholder="搜索交易对，如 BTC / ETH / SOL…" autocomplete="off" aria-label="搜索可用合约" tabindex="-1"></div>
+  </div>
+  <div class="markets-table-wrap">
+    <table class="symbol-table">
+      <thead>
+        <tr>
+          <th>交易对</th>
+          <th class="sortable" data-sort="last"><button type="button" data-sort-btn="last">最新价 <i class="sort-arrows">⇅</i></button></th>
+          <th class="sortable" data-sort="change_percent"><button type="button" data-sort-btn="change_percent">涨跌幅 <i class="sort-arrows">⇅</i></button></th>
+          <th class="sortable" data-sort="high_24h"><button type="button" data-sort-btn="high_24h">最高价 <i class="sort-arrows">⇅</i></button></th>
+          <th class="sortable" data-sort="low_24h"><button type="button" data-sort-btn="low_24h">最低价 <i class="sort-arrows">⇅</i></button></th>
+          <th class="sortable" data-sort="turnover_24h" data-sort-dir="desc" aria-sort="descending"><button type="button" data-sort-btn="turnover_24h">成交额 <i class="sort-arrows" aria-hidden="true">▼</i></button></th>
+          <th class="col-spark">24小时涨跌</th>
+          <th class="col-actions">操作</th>
+        </tr>
+      </thead>
+      <tbody id="symbolList"></tbody>
+    </table>
+  </div>
+</section>
+<section class="market-upper" aria-label="主行情工作区">
+<div class="overview-view" id="overviewView"><section class="thumbnail" aria-label="缩略行情"><div class="panel-head"><h2>行情概览</h2><small>24 小时走势</small><div class="spacer"></div><small id="thumbPairLabel">BTC / USDT</small></div><div class="thumbnail-graph"><svg id="miniChart" aria-label="24小时价格走势"></svg><div class="thumb-caption"><span>—</span><span>—</span><span>—</span><span>—</span><span class="last">—</span></div></div></section>
+<section class="orders-panel" aria-label="默认视图活动委托"><div class="panel-head"><h2>当前委托 <span class="num muted">—</span></h2><span class="mini-meta">全部合约</span><div class="spacer"></div><button class="link-btn" data-demo="撤单仅用于页面演示，不会操作任何账户。">全部撤单</button></div><div class="table-wrap"><table class="data-table orders-table"><thead><tr><th>合约 / 范围</th><th>方向</th><th>委托价格</th><th id="overviewQtyHead">数量 BTC</th><th>状态</th><th>操作</th></tr></thead><tbody id="overviewOrders"></tbody></table></div></section></div>
+<div class="chart-view" id="chartView"><div class="chart-toolbar"><div class="periods" aria-label="K线周期"><button class="period" data-period="1">1分</button><button class="period" data-period="5">5分</button><button class="period active" data-period="15">15分</button><button class="period" data-period="60">1时</button><button class="period" data-period="240">4时</button><button class="period" data-period="1440">1日</button></div><div class="chart-tools"><button id="maToggle" aria-pressed="true">均线</button><button id="volumeToggle" aria-pressed="true">成交量</button><button id="latestBtn">回到最新</button><button id="chartFullscreen" type="button" aria-label="全屏 K线（新标签页）" title="在新标签页全屏查看K线"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6 2H2v4M10 2h4v4M2 10v4h4M14 10v4h-4" stroke="currentColor" stroke-width="1.4"/></svg><span>全屏</span></button></div></div><div class="ohlc"><b>BTCUSDT 永续 · <span id="periodText">15分</span></b>开 <span class="num">—</span>　高 <span class="num">—</span>　低 <span class="num">—</span>　收 <span class="num up">—</span></div><div class="chart-canvas"><svg id="candleChart" role="img" aria-label="K线与成交量"></svg></div><div class="chart-footer"><span>△ 买入　▽ 卖出 <span style="color:#bec2c9">· 策略成交标记</span></span><button id="chartScopeBtn" data-demo="图表示例仅用于确认布局，不接收真实行情。">全部策略　⌄</button><span class="num">—</span></div></div>
+</section>
+<aside class="book" aria-label="独立订单簿"><div class="panel-head"><h2>订单簿</h2></div><div class="book-labels"><span>价格 USDT</span><span id="bookQtyLabel">数量 BTC</span><span id="bookTotalLabel">累计 BTC</span></div><div class="book-list" id="asks"></div><div class="book-price"><strong class="num">—</strong><span class="up" style="font-size:15px">↑</span><small>—</small></div><div class="book-list" id="bids"></div><div class="depth-ratio"><span class="up">—</span><span class="ratio-track"></span><span class="down">24% S</span></div></aside>
+<div id="bottomSplitter" role="separator" aria-orientation="horizontal"></div>
+<button class="layout-control" id="bottomToggle" type="button" aria-controls="bottomPanels" aria-expanded="true" aria-label="收起底部面板" title="收起底部面板"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button>
+<section class="bottom-panels" id="bottomPanels" data-tab="positions" aria-label="仓位与交易记录"><div class="bottom-tabs" role="tablist"><button class="active" role="tab" aria-selected="true" data-tab="positions">仓位 <span class="num">—</span></button><button role="tab" aria-selected="false" data-tab="orders">当前委托 <span class="num">—</span></button><button role="tab" aria-selected="false" data-tab="fills">成交记录</button><button role="tab" aria-selected="false" data-tab="history">委托历史</button><button role="tab" aria-selected="false" data-tab="logs">系统日志</button><label class="filter"><input type="checkbox" id="symbolFilter">只显示当前合约</label></div><div class="table-wrap bottom-positions" id="positionsPanel" data-panel="positions" role="tabpanel"><table class="data-table position-table"><thead><tr><th>合约 / 保证金模式</th><th>数量</th><th>开仓均价</th><th>浮动盈亏</th><th>已实现净盈亏</th><th>累计资金费</th><th>手续费</th><th>回报率</th><th title="UTA 当前仓位保证金金额，单位为保证金币种">仓位保证金</th><th title="仓位维持保证金率，区别于账户维持保证金金额">维持保证金率</th><th>预估强平价</th><th>操作</th></tr></thead><tbody id="positions"></tbody></table></div><div class="table-wrap bottom-orders" id="ordersPanel" data-panel="orders" role="tabpanel" hidden><table class="data-table"><thead><tr><th>合约 / 范围</th><th>方向</th><th>委托价格</th><th>数量</th><th>状态</th><th>操作</th></tr></thead><tbody id="bottomOrders"></tbody></table></div><div class="bottom-fills history-records" role="tabpanel" data-panel="fills" id="emptyRecords" hidden>暂无成交记录</div><div class="history-records" role="tabpanel" data-panel="history" id="historyRecords" hidden></div><div class="history-records" role="tabpanel" data-panel="logs" id="logRecords" hidden></div></section>
+</div>
+<div id="chartViewSkeleton" class="shimmer-skeleton" aria-hidden="true" hidden>
+  <div class="sk-workspace-ticker">
+    <div class="sk-workspace-pair">
+      <span class="sk-bone sk-bone--circle sk-workspace-coin"></span>
+      <div class="sk-workspace-instrument">
+        <span class="sk-bone" style="--bone-width:108px"></span>
+        <span class="sk-bone sk-bone--soft" style="--bone-width:44px"></span>
+      </div>
+    </div>
+    <div class="sk-workspace-last">
+      <span class="sk-bone sk-bone--strong" style="--bone-width:130px"></span>
+      <span class="sk-bone" style="--bone-width:58px"></span>
+    </div>
+    <div class="sk-workspace-metric">
+      <span class="sk-bone sk-bone--soft" style="--bone-width:46px"></span>
+      <span class="sk-bone" style="--bone-width:64px"></span>
+    </div>
+    <div class="sk-workspace-metric">
+      <span class="sk-bone sk-bone--soft" style="--bone-width:46px"></span>
+      <span class="sk-bone" style="--bone-width:64px"></span>
+    </div>
+    <div class="sk-workspace-metric">
+      <span class="sk-bone sk-bone--soft" style="--bone-width:54px"></span>
+      <span class="sk-bone" style="--bone-width:72px"></span>
+    </div>
+    <div class="sk-workspace-metric sk-workspace-turnover">
+      <span class="sk-bone sk-bone--soft" style="--bone-width:50px"></span>
+      <span class="sk-bone" style="--bone-width:68px"></span>
+    </div>
+    <div class="sk-workspace-metric sk-workspace-funding">
+      <span class="sk-bone sk-bone--soft" style="--bone-width:58px"></span>
+      <span class="sk-bone" style="--bone-width:60px"></span>
+    </div>
+  </div>
+  <div class="sk-workspace-chart">
+    <div class="sk-workspace-toolbar">
+      <div class="sk-workspace-periods">
+        <span class="sk-bone sk-bone--pill" style="--bone-width:38px"></span>
+        <span class="sk-bone sk-bone--pill" style="--bone-width:32px"></span>
+        <span class="sk-bone sk-bone--pill sk-bone--strong" style="--bone-width:34px"></span>
+        <span class="sk-bone sk-bone--pill" style="--bone-width:32px"></span>
+        <span class="sk-bone sk-bone--pill" style="--bone-width:32px"></span>
+        <span class="sk-bone sk-bone--pill" style="--bone-width:34px"></span>
+      </div>
+      <div class="sk-workspace-tools">
+        <span class="sk-bone" style="--bone-width:28px"></span>
+        <span class="sk-bone" style="--bone-width:38px"></span>
+        <span class="sk-bone" style="--bone-width:48px"></span>
+        <span class="sk-bone" style="--bone-width:34px"></span>
+      </div>
+    </div>
+    <div class="sk-workspace-ohlc">
+      <span class="sk-bone sk-bone--strong" style="--bone-width:68px"></span>
+      <span class="sk-bone" style="--bone-width:44px"></span>
+      <span class="sk-bone" style="--bone-width:44px"></span>
+      <span class="sk-bone" style="--bone-width:44px"></span>
+      <span class="sk-bone" style="--bone-width:44px"></span>
+      <span class="sk-bone" style="--bone-width:52px"></span>
+    </div>
+    <div class="sk-workspace-canvas">
+      <svg class="sk-workspace-plot" preserveAspectRatio="none" viewBox="0 0 760 355">
+        <line class="grid-line" x1="0" y1="70" x2="760" y2="70" />
+        <line class="grid-line" x1="0" y1="140" x2="760" y2="140" />
+        <line class="grid-line" x1="0" y1="210" x2="760" y2="210" />
+        <line class="grid-line" x1="0" y1="280" x2="760" y2="280" />
+        <line class="grid-line" x1="120" y1="0" x2="120" y2="355" />
+        <line class="grid-line" x1="250" y1="0" x2="250" y2="355" />
+        <line class="grid-line" x1="380" y1="0" x2="380" y2="355" />
+        <line class="grid-line" x1="510" y1="0" x2="510" y2="355" />
+        <line class="grid-line" x1="640" y1="0" x2="640" y2="355" />
+        <path class="ma-silhouette" d="M 0,175 C 60,195 120,135 180,145 C 240,155 300,105 360,115 C 420,125 480,195 540,165 C 600,135 660,150 760,130" />
+        <path class="ma-silhouette" style="opacity:0.35;" d="M 0,210 C 80,190 160,225 240,185 C 320,145 400,165 480,140 C 560,115 640,185 760,160" />
+        <line class="candle-wick" x1="40" y1="150" x2="40" y2="225" />
+        <rect class="candle-body" x="35" y="165" width="10" height="42" rx="1.5" />
+        <line class="candle-wick" x1="80" y1="170" x2="80" y2="245" />
+        <rect class="candle-body" x="75" y="180" width="10" height="35" rx="1.5" />
+        <line class="candle-wick" x1="120" y1="130" x2="120" y2="200" />
+        <rect class="candle-body" x="115" y="145" width="10" height="30" rx="1.5" />
+        <line class="candle-wick" x1="160" y1="110" x2="160" y2="185" />
+        <rect class="candle-body" x="155" y="125" width="10" height="48" rx="1.5" />
+        <line class="candle-wick" x1="200" y1="140" x2="200" y2="215" />
+        <rect class="candle-body" x="195" y="152" width="10" height="36" rx="1.5" />
+        <line class="candle-wick" x1="240" y1="125" x2="240" y2="195" />
+        <rect class="candle-body" x="235" y="138" width="10" height="28" rx="1.5" />
+        <line class="candle-wick" x1="280" y1="90" x2="280" y2="165" />
+        <rect class="candle-body" x="275" y="105" width="10" height="44" rx="1.5" />
+        <line class="candle-wick" x1="320" y1="80" x2="320" y2="155" />
+        <rect class="candle-body" x="315" y="95" width="10" height="38" rx="1.5" />
+        <line class="candle-wick" x1="360" y1="95" x2="360" y2="170" />
+        <rect class="candle-body" x="355" y="112" width="10" height="40" rx="1.5" />
+        <line class="candle-wick" x1="400" y1="115" x2="400" y2="195" />
+        <rect class="candle-body" x="395" y="130" width="10" height="52" rx="1.5" />
+        <line class="candle-wick" x1="440" y1="145" x2="440" y2="230" />
+        <rect class="candle-body" x="435" y="160" width="10" height="45" rx="1.5" />
+        <line class="candle-wick" x1="480" y1="160" x2="480" y2="240" />
+        <rect class="candle-body" x="475" y="175" width="10" height="36" rx="1.5" />
+        <line class="candle-wick" x1="520" y1="135" x2="520" y2="210" />
+        <rect class="candle-body" x="515" y="150" width="10" height="34" rx="1.5" />
+        <line class="candle-wick" x1="560" y1="110" x2="560" y2="185" />
+        <rect class="candle-body" x="555" y="122" width="10" height="46" rx="1.5" />
+        <line class="candle-wick" x1="600" y1="120" x2="600" y2="190" />
+        <rect class="candle-body" x="595" y="132" width="10" height="38" rx="1.5" />
+        <line class="candle-wick" x1="640" y1="130" x2="640" y2="210" />
+        <rect class="candle-body" x="635" y="145" width="10" height="42" rx="1.5" />
+        <line class="candle-wick" x1="680" y1="105" x2="680" y2="175" />
+        <rect class="candle-body" x="675" y="118" width="10" height="36" rx="1.5" />
+        <line class="candle-wick" x1="720" y1="95" x2="720" y2="160" />
+        <rect class="candle-body" x="715" y="106" width="10" height="32" rx="1.5" />
+        <rect class="volume-bar" x="35" y="305" width="10" height="35" rx="1" />
+        <rect class="volume-bar" x="75" y="318" width="10" height="22" rx="1" />
+        <rect class="volume-bar" x="115" y="295" width="10" height="45" rx="1" />
+        <rect class="volume-bar" x="155" y="280" width="10" height="60" rx="1" />
+        <rect class="volume-bar" x="195" y="312" width="10" height="28" rx="1" />
+        <rect class="volume-bar" x="235" y="325" width="10" height="15" rx="1" />
+        <rect class="volume-bar" x="275" y="288" width="10" height="52" rx="1" />
+        <rect class="volume-bar" x="315" y="298" width="10" height="42" rx="1" />
+        <rect class="volume-bar" x="355" y="308" width="10" height="32" rx="1" />
+        <rect class="volume-bar" x="395" y="275" width="10" height="65" rx="1" />
+        <rect class="volume-bar" x="435" y="290" width="10" height="50" rx="1" />
+        <rect class="volume-bar" x="475" y="320" width="10" height="20" rx="1" />
+        <rect class="volume-bar" x="515" y="302" width="10" height="38" rx="1" />
+        <rect class="volume-bar" x="555" y="285" width="10" height="55" rx="1" />
+        <rect class="volume-bar" x="595" y="315" width="10" height="25" rx="1" />
+        <rect class="volume-bar" x="635" y="292" width="10" height="48" rx="1" />
+        <rect class="volume-bar" x="675" y="278" width="10" height="62" rx="1" />
+        <rect class="volume-bar" x="715" y="300" width="10" height="40" rx="1" />
+      </svg>
+      <div class="sk-workspace-price-axis">
+        <span class="sk-bone" style="--bone-width:48px"></span>
+        <span class="sk-bone" style="--bone-width:44px"></span>
+        <span class="sk-bone sk-bone--strong" style="--bone-width:52px"></span>
+        <span class="sk-bone" style="--bone-width:46px"></span>
+        <span class="sk-bone" style="--bone-width:42px"></span>
+        <span class="sk-bone" style="--bone-width:44px"></span>
+      </div>
+      <div class="sk-workspace-time-axis">
+        <span class="sk-bone sk-bone--soft"></span>
+        <span class="sk-bone sk-bone--soft"></span>
+        <span class="sk-bone sk-bone--soft"></span>
+        <span class="sk-bone sk-bone--soft"></span>
+        <span class="sk-bone sk-bone--soft"></span>
+        <span class="sk-bone sk-bone--soft"></span>
+      </div>
+    </div>
+    <div class="sk-workspace-footer">
+      <span class="sk-bone" style="--bone-width:138px"></span>
+      <span class="sk-bone sk-bone--soft" style="--bone-width:72px"></span>
+      <span class="sk-bone" style="--bone-width:80px"></span>
+    </div>
+  </div>
+  <div class="sk-workspace-book">
+    <div class="sk-workspace-book-header"><span>订单簿</span></div>
+    <div class="sk-workspace-book-labels">
+      <span class="sk-bone" style="--bone-width:44px"></span>
+      <span class="sk-bone" style="--bone-width:36px"></span>
+      <span class="sk-bone" style="--bone-width:42px"></span>
+    </div>
+    <div class="sk-workspace-depth">
+      <div class="sk-workspace-depth-row">
+        <span class="sk-bone sk-bone--strong"></span>
+        <span class="sk-bone" style="--bone-width:38px"></span>
+        <span class="sk-bone sk-bone--soft" style="--bone-width:46px"></span>
+      </div>
+      <div class="sk-workspace-depth-row">
+        <span class="sk-bone sk-bone--strong"></span>
+        <span class="sk-bone" style="--bone-width:34px"></span>
+        <span class="sk-bone sk-bone--soft" style="--bone-width:42px"></span>
+      </div>
+      <div class="sk-workspace-depth-row">
+        <span class="sk-bone sk-bone--strong"></span>
+        <span class="sk-bone" style="--bone-width:40px"></span>
+        <span class="sk-bone sk-bone--soft" style="--bone-width:48px"></span>
+      </div>
+      <div class="sk-workspace-depth-row">
+        <span class="sk-bone sk-bone--strong"></span>
+        <span class="sk-bone" style="--bone-width:30px"></span>
+        <span class="sk-bone sk-bone--soft" style="--bone-width:40px"></span>
+      </div>
+      <div class="sk-workspace-depth-row">
+        <span class="sk-bone sk-bone--strong"></span>
+        <span class="sk-bone" style="--bone-width:44px"></span>
+        <span class="sk-bone sk-bone--soft" style="--bone-width:50px"></span>
+      </div>
+    </div>
+    <div class="sk-workspace-mid">
+      <span class="sk-bone sk-bone--strong" style="--bone-width:72px"></span>
+      <span class="sk-bone" style="--bone-width:14px"></span>
+      <span class="sk-bone sk-bone--soft" style="--bone-width:54px"></span>
+    </div>
+    <div class="sk-workspace-depth">
+      <div class="sk-workspace-depth-row">
+        <span class="sk-bone sk-bone--strong"></span>
+        <span class="sk-bone" style="--bone-width:36px"></span>
+        <span class="sk-bone sk-bone--soft" style="--bone-width:44px"></span>
+      </div>
+      <div class="sk-workspace-depth-row">
+        <span class="sk-bone sk-bone--strong"></span>
+        <span class="sk-bone" style="--bone-width:42px"></span>
+        <span class="sk-bone sk-bone--soft" style="--bone-width:48px"></span>
+      </div>
+      <div class="sk-workspace-depth-row">
+        <span class="sk-bone sk-bone--strong"></span>
+        <span class="sk-bone" style="--bone-width:32px"></span>
+        <span class="sk-bone sk-bone--soft" style="--bone-width:38px"></span>
+      </div>
+      <div class="sk-workspace-depth-row">
+        <span class="sk-bone sk-bone--strong"></span>
+        <span class="sk-bone" style="--bone-width:46px"></span>
+        <span class="sk-bone sk-bone--soft" style="--bone-width:52px"></span>
+      </div>
+      <div class="sk-workspace-depth-row">
+        <span class="sk-bone sk-bone--strong"></span>
+        <span class="sk-bone" style="--bone-width:38px"></span>
+        <span class="sk-bone sk-bone--soft" style="--bone-width:46px"></span>
+      </div>
+    </div>
+    <div class="sk-workspace-ratio">
+      <span class="sk-bone sk-bone--soft" style="--bone-width:26px"></span>
+      <span class="sk-workspace-ratio-track"></span>
+      <span class="sk-bone sk-bone--soft" style="--bone-width:26px"></span>
+    </div>
+  </div>
+</div>
+</main>
+<aside class="side-panel" id="tradeSidebar" aria-label="交易与账户">
+<div class="side-title"><div role="tablist" aria-label="交易与策略">
+<button type="button" class="side-tab active" role="tab" aria-selected="true" data-sidebar="trade">交易</button><button type="button" class="side-tab" role="tab" aria-selected="false" data-sidebar="strategy">策略</button></div>
+<button class="layout-control" id="sidebarToggle" type="button" aria-controls="tradeSidebar" aria-expanded="true" aria-label="收起交易栏" title="收起交易栏"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg></button>
+</div>
+<form class="order-form" id="orderForm"><div class="ticket-contract"><span>下单合约</span><strong id="ticketSymbol" class="num">—</strong></div><div class="open-close" aria-label="开仓或平仓"><button type="button" class="active" data-operation="open">开仓</button><button type="button" data-operation="close">平仓</button></div><div class="scope-controls" id="openScope"><div class="mode-wrap"><button type="button" id="marginModeButton" class="scope-trigger" aria-haspopup="menu" aria-expanded="false" aria-controls="modeMenu"><span>全仓</span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.2"/></svg></button><select id="marginMode" aria-label="保证金模式" hidden tabindex="-1"><option value="isolated">逐仓</option><option value="crossed">全仓</option></select><div id="modeMenu" class="scope-menu" role="menu" hidden><button type="button" role="menuitemradio" data-mode="crossed"><span>全仓</span><span class="menu-check">✓</span></button><button type="button" role="menuitemradio" data-mode="isolated"><span>逐仓</span><span class="menu-check">✓</span></button></div></div><button type="button" id="leverageBtn" title="调整杠杆与逐仓保证金">—</button><div class="inline-editor" id="leverageEditor" hidden><div class="editor-head"><strong>调整杠杆</strong><button type="button" id="editorClose" aria-label="关闭杠杆设置">×</button></div><div id="editorScope" class="editor-scope">逐仓 · 多仓</div><div class="editor-target" id="editorTarget"><label for="editorSide">调整方向</label><select id="editorSide" aria-label="杠杆调整方向" hidden><option value="long">多仓</option><option value="short">空仓</option></select><div class="editor-side"><button type="button" data-editor-side="long">多仓</button><button type="button" data-editor-side="short">空仓</button></div></div><div class="editor-input"><label for="leverageInput">目标杠杆</label><div class="editor-number"><button type="button" id="leverageMinus" aria-label="降低杠杆">−</button><input type="number" id="leverageInput" min="1" max="125" step="1" value="5"><span>×</span><button type="button" id="leveragePlus" aria-label="提高杠杆">+</button></div></div><div class="editor-actions"><button type="button" class="primary" id="applyLeverage">预览变更</button><button type="button" id="cancelLeverage">取消</button></div></div></div><section id="closeSelection" hidden><label class="field-label" for="closePosition">选择仓位</label><select id="closePosition" aria-label="选择要平仓的仓位"></select><div id="closeSummary" class="close-summary"></div></section><div class="order-type" aria-label="委托类型"><button type="button" class="active" data-type="limit">限价</button><button type="button" data-type="market">市价</button></div><div class="available"><span>可用</span><b class="num">—</b></div><label class="field-label" for="priceInput">价格</label><div class="field" id="priceField"><input id="priceInput" type="number" value="" min="0.1" step="0.1" inputmode="decimal"><span>USDT</span><button type="button" id="bboBtn" title="填入演示最优卖价">BBO</button></div><div class="close-sizing" id="closeSizing" hidden><button type="button" data-sizing="percent" class="active">按比例</button><button type="button" data-sizing="quantity">按数量</button></div><div class="quantity-heading"><label class="field-label" id="quantityLabel" for="quantityInput">数量</label><div id="sizeSide"><button type="button" data-size-side="long" class="active">买入</button><button type="button" data-size-side="short">卖出</button></div></div><div class="field" id="quantityField"><input id="quantityInput" type="number" value="" min="0.001" step="0.001" inputmode="decimal"><span id="quantityUnit">BTC</span></div><span id="quantityRule" class="quantity-rule" hidden></span><div class="field percent-field" id="percentField" hidden><input type="number" id="closePercent" min="0" max="100" step="1" value="100" aria-label="平仓比例"><span>%</span></div><div class="size-scale" id="sizeScale" aria-label="按百分比设置数量"><canvas class="size-quantum" aria-hidden="true"></canvas><span></span><span></span><span></span><span></span><span></span><i class="size-fill"></i><i class="size-thumb"></i><output id="sizeBubble" for="sizeRange">0%</output><input type="range" id="sizeRange" min="0" max="100" step="1" value="0" aria-label="使用可用余额比例"></div><div id="closeQuantity" class="close-quantity" hidden></div><div class="cost-line"><span>委托名义金额</span><span class="num" id="notional">—</span></div><div class="cost-line"><span id="estimateCaption">预估初始保证金</span><span class="cost-value num"><span class="up" id="longEstimate">—</span><span class="muted"> / </span><span class="down" id="shortEstimate">—</span><span class="muted" id="estimateUnit"> USDT</span></span></div><div class="trade-actions"><button type="button" class="buy" id="longAction"><span>买入开多</span><small>—</small></button><button type="button" class="sell" id="shortAction"><span>卖出开空</span><small>—</small></button></div></form><section id="strategyPanel" class="strategy-panel" hidden><select id="runningStrategy" aria-label="运行中的策略"></select><div id="strategyDetails"></div></section><section class="account-block"><h3>账户<span class="account-actions"><button id="accountAnalysis" type="button" class="link-btn">账户分析</button><button id="paperSettings" type="button" class="link-btn">设置</button></span></h3>
+<div id="accountPockets" class="account-pockets" role="tablist" aria-label="实盘账户类型" hidden><button type="button" role="tab" data-account-pocket="uta" aria-selected="true">统一交易账户</button><button type="button" role="tab" data-account-pocket="spot" aria-selected="false">资金账户</button></div>
+<div class="account-balance-label">账户权益</div>
+<div class="account-balance num">—<small>USD</small></div>
+<div class="account-row"><span>可用余额</span><b>—<span class="currency">USDT</span></b></div>
+<div class="account-row"><span title="持仓与委托占用的初始保证金">占用保证金</span><b>—<span class="currency">USD</span></b></div>
+<div class="account-row"><span>未实现盈亏</span><b class="up">—<span class="currency">USDT</span></b></div>
+<details class="account-details"><summary>保证金详情</summary>
+<div class="account-row"><span title="抵押折算及相关扣减后用于账户风险计算的权益，不等于可用余额">有效保证金</span><b>—<span class="currency">USD</span></b></div>
+<div class="account-row"><span title="维持现有持仓所需的最低保证金金额">维持保证金</span><b>—<span class="currency">USD</span></b></div>
+</details><button id="accountTransfer" class="account-transfer" type="button" hidden>划转</button></section></aside>
+<button class="layout-control" id="sidebarReopen" type="button" aria-controls="tradeSidebar" aria-expanded="false" aria-label="展开交易栏" title="展开交易栏" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m10 4-4 4 4 4"/></svg></button>
+</div>
+</div><div class="toast" id="toast" role="status" hidden></div>
+<link rel="stylesheet" href="remote.css"><link rel="stylesheet" href="workbench.css"><script src="remote.js"></script><script src="workbench.js"></script><script src="quantum-noise.js"></script><script src="terminal.js"></script><script defer src="overlay_scrollbar.js"></script><link rel="stylesheet" href="terminal-motion.css"><script defer src="terminal-motion.js"></script></body></html>

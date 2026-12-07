@@ -1,0 +1,138 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="500" viewBox="0 0 1200 500" fill="none">
+  <defs>
+    <marker id="arrowGreen" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#00BE91"/>
+    </marker>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#4EA1F3"/>
+    </marker>
+    <marker id="arrowAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#E5A93B"/>
+    </marker>
+    <marker id="arrowMuted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#7B8899"/>
+    </marker>
+  </defs>
+
+  <!-- Canvas -->
+  <rect width="1200" height="500" rx="14" fill="#10151D" stroke="#242F3E" stroke-width="1.2"/>
+
+  <!-- Header -->
+  <text x="32" y="38" fill="#EDF2F8" font-family="'Microsoft YaHei UI', Inter, sans-serif" font-size="18" font-weight="700">KSTEP 刻阶 · 云端托管 × 旁路行情 × 本地研究分离架构</text>
+  <text x="32" y="59" fill="#8895A6" font-family="'Microsoft YaHei UI', Inter, sans-serif" font-size="12">可插拔交易所网关、无头多账户核心、WS 行情旁路、Nginx 不可变前端与本机回测数据工作台五层解耦</text>
+  <line x1="32" y1="74" x2="1168" y2="74" stroke="#222C3A" stroke-width="1"/>
+
+  <!-- Column 1: Pluggable Exchange Gateway & Archive -->
+  <g transform="translate(32, 94)">
+    <rect width="232" height="378" rx="10" fill="#151C26" stroke="#273445" stroke-width="1"/>
+    <text x="16" y="28" fill="#44D5AE" font-family="'Microsoft YaHei UI', sans-serif" font-size="13" font-weight="700">① 交易所适配与历史数据</text>
+
+    <rect x="14" y="46" width="204" height="114" rx="8" fill="#1B2431" stroke="#2C3C50" stroke-width="1"/>
+    <text x="26" y="68" fill="#EDF2F8" font-family="'Microsoft YaHei UI', sans-serif" font-size="12" font-weight="700">可插拔公共行情 WS</text>
+    <text x="26" y="88" fill="#9AA7B8" font-family="'Microsoft YaHei UI', sans-serif" font-size="11">• 单通道复用 Ticker + 五档盘口</text>
+    <text x="26" y="106" fill="#9AA7B8" font-family="'Microsoft YaHei UI', sans-serif" font-size="11">• 7 周期实时 K 线 (1m ~ 1d)</text>
+    <text x="26" y="124" fill="#9AA7B8" font-family="'Microsoft YaHei UI', sans-serif" font-size="11">• 20s Ping / 45s 静默重连</text>
+    <text x="26" y="142" fill="#44D5AE" font-family="'Microsoft YaHei UI', sans-serif" font-size="10.5">支持按需替换交易所适配层</text>
+
+    <rect x="14" y="174" width="204" height="88" rx="8" fill="#1B2431" stroke="#2C3C50" stroke-width="1"/>
+    <text x="26" y="196" fill="#EDF2F8" font-family="'Microsoft YaHei UI', sans-serif" font-size="12" font-weight="700">交易所 REST 与账户接口</text>
+    <text x="26" y="216" fill="#9AA7B8" font-family="'Microsoft YaHei UI', sans-serif" font-size="11">• 合约规格与历史 K 线分页</text>
+    <text x="26" y="234" fill="#9AA7B8" font-family="'Microsoft YaHei UI', sans-serif" font-size="11">• 签名报撤与账户只读对账</text>
+    <text x="26" y="252" fill="#F0B857" font-family="'Microsoft YaHei UI', sans-serif" font-size="10.5">• 实盘凭据仅驻云端内存</text>
+
+    <rect x="14" y="276" width="204" height="86" rx="8" fill="#1B2431" stroke="#2C3C50" stroke-width="1"/>
+    <text x="26" y="298" fill="#EDF2F8" font-family="'Microsoft YaHei UI', sans-serif" font-size="12" font-weight="700">多币种本地历史归档</text>
+    <text x="26" y="318" fill="#9AA7B8" font-family="'Microsoft YaHei UI', sans-serif" font-size="11">• 1m 原始 SQLite 断点续传</text>
+    <text x="26" y="336" fill="#9AA7B8" font-family="'Microsoft YaHei UI', sans-serif" font-size="11">• UTC 合成多周期 Parquet</text>
+    <text x="26" y="354" fill="#9AA7B8" font-family="'Microsoft YaHei UI', sans-serif" font-size="11">• 支持个人 CSV 数据导入</text>
+  </g>
+
+  <!-- Column 2: Cloud Server -->
+  <g transform="translate(304, 94)">
+    <rect width="340" height="378" rx="10" fill="#151C26" stroke="#264C42" stroke-width="1.2"/>
+    <text x="16" y="28" fill="#44D5AE" font-family="'Microsoft YaHei UI', sans-serif" font-size="13" font-weight="700">② 云端生产主机 (Systemd 隔离托管)</text>
+
+    <!-- Paper & Real Cores -->
+    <rect x="14" y="46" width="312" height="106" rx="8" fill="#1A2530" stroke="#2F4156" stroke-width="1"/>
+    <text x="26" y="68" fill="#EDF2F8" font-family="'Microsoft YaHei UI', sans-serif" font-size="12" font-weight="700">无头多账户核心层（升级网关不重启核心）</text>
+    <rect x="26" y="80" width="138" height="58" rx="6" fill="#142B27" stroke="#245B4D" stroke-width="1"/>
+    <text x="36" y="99" fill="#44D5AE" font-family="'Microsoft YaHei UI', sans-serif" font-size="11" font-weight="700">多模拟账户核心池</text>
+    <text x="36" y="116" fill="#9EB0C2" font-family="'Microsoft YaHei UI', sans-serif" font-size="10.5">独立账本 · 1× 合并 WS</text>
+    <text x="36" y="131" fill="#9EB0C2" font-family="'Microsoft YaHei UI', sans-serif" font-size="10.5">自研全仓/逐仓保证金</text>
+
+    <rect x="174" y="80" width="140" height="58" rx="6" fill="#2A2018" stroke="#6B4D25" stroke-width="1"/>
+    <text x="184" y="99" fill="#F0B857" font-family="'Microsoft YaHei UI', sans-serif" font-size="11" font-weight="700">实盘账户只读 / 隔离域</text>
+    <text x="184" y="116" fill="#C2B199" font-family="'Microsoft YaHei UI', sans-serif" font-size="10.5">默认只读投影 · 隔离凭据</text>
+    <text x="184" y="131" fill="#C2B199" font-family="'Microsoft YaHei UI', sans-serif" font-size="10.5">人工操作二次确认与闭锁</text>
+
+    <!-- Stream Bypass -->
+    <rect x="14" y="166" width="312" height="102" rx="8" fill="#1A2530" stroke="#2F4156" stroke-width="1"/>
+    <text x="26" y="188" fill="#EDF2F8" font-family="'JetBrains Mono', monospace" font-size="12" font-weight="700">FastAPI + WebSocket 旁路网关</text>
+    <text x="26" y="208" fill="#9AA7B8" font-family="'Microsoft YaHei UI', sans-serif" font-size="11">• 多账户 13 项共享行情去重（快照体积降 ~66%）</text>
+    <text x="26" y="226" fill="#9AA7B8" font-family="'Microsoft YaHei UI', sans-serif" font-size="11">• 多币种公共行情汇聚：热门永续 + 7 周期 LRU</text>
+    <text x="26" y="244" fill="#9AA7B8" font-family="'Microsoft YaHei UI', sans-serif" font-size="11">• server_time 时钟校准 + 5s 空闲心跳 · 独立热升级</text>
+
+    <!-- Nginx Frontend -->
+    <rect x="14" y="282" width="312" height="80" rx="8" fill="#1A2530" stroke="#2F4156" stroke-width="1"/>
+    <text x="26" y="304" fill="#EDF2F8" font-family="'JetBrains Mono', monospace" font-size="12" font-weight="700">Nginx 前端独立发布层 (127.0.0.1:8770)</text>
+    <text x="26" y="324" fill="#9AA7B8" font-family="'Microsoft YaHei UI', sans-serif" font-size="11">• 不可变哈希路径 /ui-assets/&lt;ver&gt;/ · 秒级切流回滚</text>
+    <text x="26" y="342" fill="#9AA7B8" font-family="'Microsoft YaHei UI', sans-serif" font-size="11">• 仅监听本机回环，不向公网开放任何控制端口</text>
+  </g>
+
+  <!-- Column 3: Encrypted Transport Tunnel -->
+  <g transform="translate(684, 94)">
+    <rect width="176" height="378" rx="10" fill="#151C26" stroke="#2A4463" stroke-width="1.2"/>
+    <text x="16" y="28" fill="#6BB6FF" font-family="'Microsoft YaHei UI', sans-serif" font-size="13" font-weight="700">③ 私有加密隧道</text>
+
+    <rect x="14" y="56" width="148" height="132" rx="8" fill="#162436" stroke="#2E5680" stroke-width="1"/>
+    <text x="24" y="79" fill="#6BB6FF" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">Cloudflare Tunnel</text>
+    <text x="24" y="99" fill="#A9B9CC" font-family="'Microsoft YaHei UI', sans-serif" font-size="11">主通道 (QUIC)</text>
+    <text x="24" y="119" fill="#8C9DB2" font-family="'Microsoft YaHei UI', sans-serif" font-size="10.5">• 弱网断流自动重连</text>
+    <text x="24" y="137" fill="#8C9DB2" font-family="'Microsoft YaHei UI', sans-serif" font-size="10.5">• 零公网入站防火墙</text>
+    <text x="24" y="155" fill="#8C9DB2" font-family="'Microsoft YaHei UI', sans-serif" font-size="10.5">• 复用同一本机入口</text>
+    <text x="24" y="175" fill="#6BB6FF" font-family="'JetBrains Mono', monospace" font-size="9.5">127.0.0.1:18765</text>
+
+    <rect x="14" y="210" width="148" height="96" rx="8" fill="#1B2431" stroke="#2E3D51" stroke-width="1"/>
+    <text x="24" y="233" fill="#C9D4E2" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">SSH 隧道回退</text>
+    <text x="24" y="253" fill="#8C9DB2" font-family="'Microsoft YaHei UI', sans-serif" font-size="10.5">• --transport ssh</text>
+    <text x="24" y="271" fill="#8C9DB2" font-family="'Microsoft YaHei UI', sans-serif" font-size="10.5">• KeepAlive 10s×6</text>
+    <text x="24" y="289" fill="#8C9DB2" font-family="'Microsoft YaHei UI', sans-serif" font-size="10.5">• 禁用压缩降抖动</text>
+
+    <rect x="14" y="320" width="148" height="42" rx="8" fill="#1B222C" stroke="#2B3645" stroke-width="1"/>
+    <text x="88" y="345" text-anchor="middle" fill="#8D99A8" font-family="'Microsoft YaHei UI', sans-serif" font-size="10.5">Cookie + Bearer 鉴权</text>
+  </g>
+
+  <!-- Column 4: Windows Desktop & Local Research -->
+  <g transform="translate(900, 94)">
+    <rect width="268" height="378" rx="10" fill="#151C26" stroke="#273445" stroke-width="1"/>
+    <text x="16" y="28" fill="#EDF2F8" font-family="'Microsoft YaHei UI', sans-serif" font-size="13" font-weight="700">④ 现代桌面工作台与本地端</text>
+
+    <rect x="14" y="46" width="240" height="122" rx="8" fill="#1B2431" stroke="#2E455C" stroke-width="1"/>
+    <text x="26" y="68" fill="#EDF2F8" font-family="'Microsoft YaHei UI', sans-serif" font-size="12" font-weight="700">KSTEP 交易主界面 (首页 / CTA)</text>
+    <text x="26" y="88" fill="#9AA7B8" font-family="'Microsoft YaHei UI', sans-serif" font-size="11">• 多币种行情 / 五档盘口 / 7周期K线</text>
+    <text x="26" y="106" fill="#9AA7B8" font-family="'Microsoft YaHei UI', sans-serif" font-size="11">• React 19 + motion/react + 量子滑块</text>
+    <text x="26" y="124" fill="#9AA7B8" font-family="'Microsoft YaHei UI', sans-serif" font-size="11">• 仓位/委托/成交 + 账户分析/日历</text>
+    <text x="26" y="142" fill="#44D5AE" font-family="'Microsoft YaHei UI', sans-serif" font-size="11">• 关闭界面不中断云端托管运行</text>
+
+    <rect x="14" y="182" width="240" height="92" rx="8" fill="#1B2431" stroke="#2C3C50" stroke-width="1"/>
+    <text x="26" y="204" fill="#EDF2F8" font-family="'Microsoft YaHei UI', sans-serif" font-size="12" font-weight="700">本机回测与数据管理工作台</text>
+    <text x="26" y="224" fill="#9AA7B8" font-family="'Microsoft YaHei UI', sans-serif" font-size="11">• 独立 CTA 回测页 / 净值与回撤分析</text>
+    <text x="26" y="242" fill="#9AA7B8" font-family="'Microsoft YaHei UI', sans-serif" font-size="11">• 本机数据管理：补齐、查看、导出</text>
+    <text x="26" y="260" fill="#9AA7B8" font-family="'Microsoft YaHei UI', sans-serif" font-size="11">• 支持 --research-offline 离线运行</text>
+
+    <rect x="14" y="288" width="240" height="74" rx="8" fill="#1A2229" stroke="#304843" stroke-width="1"/>
+    <text x="26" y="310" fill="#44D5AE" font-family="'Microsoft YaHei UI', sans-serif" font-size="12" font-weight="700">本地测试沙盒 (start_local_workbench)</text>
+    <text x="26" y="330" fill="#9AA7B8" font-family="'Microsoft YaHei UI', sans-serif" font-size="11">• SYNTHETIC_OFFLINE 合成行情</text>
+    <text x="26" y="348" fill="#9AA7B8" font-family="'Microsoft YaHei UI', sans-serif" font-size="11">• 隔离测试账本 · 零实盘凭据风险</text>
+  </g>
+
+  <!-- Connectors -->
+  <path d="M 250 184 L 314 184" stroke="#00BE91" stroke-width="2" marker-end="url(#arrowGreen)"/>
+  <path d="M 250 218 L 284 218 L 284 312 L 314 312" stroke="#00BE91" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#arrowGreen)"/>
+  <path d="M 250 312 L 274 312 L 274 205 L 314 205" stroke="#E5A93B" stroke-width="1.6" marker-end="url(#arrowAmber)"/>
+  <path d="M 474 246 L 474 260" stroke="#00BE91" stroke-width="1.8" marker-end="url(#arrowGreen)"/>
+  <path d="M 474 362 L 474 376" stroke="#00BE91" stroke-width="1.8" marker-end="url(#arrowGreen)"/>
+  <path d="M 630 416 L 664 416 L 664 216 L 694 216" stroke="#4EA1F3" stroke-width="2" marker-end="url(#arrowBlue)"/>
+  <path d="M 846 216 L 910 216" stroke="#4EA1F3" stroke-width="2" marker-end="url(#arrowBlue)"/>
+  <path d="M 250 415 L 284 415 L 284 484 L 882 484 L 882 322 L 910 322" stroke="#7B8899" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrowMuted)"/>
+</svg>

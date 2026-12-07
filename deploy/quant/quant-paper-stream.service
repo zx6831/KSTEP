@@ -1,0 +1,35 @@
+[Unit]
+Description=Quant authenticated WebSocket API (existing PAPER core)
+BindsTo=quant-paper.service
+PartOf=quant-paper.service
+After=quant-paper.service
+
+[Service]
+Type=simple
+User=quant-paper
+Group=quant-paper
+WorkingDirectory=/opt/quant-paper/stream-current
+Environment=PYTHONUTF8=1
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONPATH=/opt/quant-paper/stream-current/src:/opt/quant-paper/stream-current
+Environment=HOME=/var/lib/quant-paper/home
+Environment=OPENBLAS_NUM_THREADS=1
+ExecStart=/opt/quant-paper/venv/bin/python -m ai_quant_factors.bitget.server.processes --role api --data-root /var/lib/quant-paper --port 8767 --core-port 8766
+Restart=on-failure
+RestartSec=2
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/quant-paper
+MemoryHigh=512M
+MemoryMax=768M
+MemorySwapMax=256M
+OOMScoreAdjust=200
+TasksMax=64
+TimeoutStopSec=20
+
+[Install]
+WantedBy=quant-paper.service

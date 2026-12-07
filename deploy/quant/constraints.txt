@@ -1,0 +1,14 @@
+# Core versions already exercised by the original local PAPER acceptance.
+numpy==2.2.6
+pandas==2.3.3
+fastapi==0.141.1
+uvicorn==0.44.0
+httpx==0.28.1
+requests==2.32.5
+websocket-client==1.9.2
+pydantic==2.12.5
+starlette==1.0.0
+peewee==4.5.3
+deap==1.4.4
+plotly==7.1.0
+tzlocal==5.4.5
