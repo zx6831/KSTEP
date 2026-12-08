@@ -94,3 +94,121 @@ def test_paths_preserve_custom_overrides_and_map_migrated_defaults(tmp_path,monk
     monkeypatch.setenv('BITGET_ARCHIVE',str(custom));assert default_archive()==custom
     monkeypatch.setenv('BITGET_BAR_CACHE',str(root/'BTCUSDT_USDT-FUTURES_5y'))
     assert default_bars()==root/'USDT-FUTURES/BTCUSDT/bars'
+
+
+def test_runtime_archive_precedence_and_symbol_discovery(tmp_path, monkeypatch):
+    from ai_quant_factors.bitget.market_storage import (
+        discover_all_symbols, list_runtime_archives, local_sync_archive,
+        record_dataset, resolve_runtime_archive, runtime_archive_write_path, unregister_dataset,
+    )
+
+    root, shared, research = (tmp_path / name for name in ('runtime', 'shared', 'research'))
+    monkeypatch.setenv('BITGET_DATA_ROOT', str(shared))
+    monkeypatch.setenv('BITGET_LOCAL_SYNC_ROOT', str(tmp_path / 'sync'))
+    preferred = runtime_archive_write_path(root, 'ethusdt')
+    assert preferred == root / 'archive/ETHUSDT_candles.sqlite'
+    assert resolve_runtime_archive(root, 'ethusdt') == preferred
+    assert runtime_archive_write_path(root, 'BTCUSDT') == root / 'archive/public_candles.sqlite'
+    sync = local_sync_archive('ETHUSDT')
+    seed(sync, 'ETHUSDT')
+    assert resolve_runtime_archive(root, 'ETHUSDT') == sync
+    canonical = archive_path('ETHUSDT')
+    seed(canonical, 'ETHUSDT')
+    record_dataset(canonical, 'ETHUSDT', summary=(0, 120 * MINUTE, 120))
+    assert resolve_runtime_archive(root, 'ETHUSDT') == canonical
+    legacy = root / 'archive/public_candles_ethusdt.sqlite'
+    seed(legacy, 'ETHUSDT')
+    assert resolve_runtime_archive(root, 'ETHUSDT') == legacy
+    seed(preferred, 'ETHUSDT')
+    assert resolve_runtime_archive(root, 'ETHUSDT') == preferred
+    sol = archive_path('SOLUSDT')
+    seed(sol, 'SOLUSDT')
+    record_dataset(sol, 'SOLUSDT')
+    personal = research / 'symbols/BNBUSDT/manual-history.sqlite'
+    seed(personal, 'BNBUSDT')
+    seed(local_sync_archive('XRPUSDT'), 'XRPUSDT')
+    assert discover_all_symbols(research_root=research, extra_symbols=[
+        'btcusdt', 'BITGET_USDT-FUTURES_ETHUSDT.GLOBAL', {'symbol':'adausdt'}, 'wrong',
+    ]) == ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT', 'ADAUSDT', 'XRPUSDT']
+    assert list_runtime_archives(root) == {'ETHUSDT': str(preferred), 'SOLUSDT': str(sol)}
+    unregister_dataset('solusdt')
+    unregister_dataset('solusdt')
+    assert sol.is_file() and list_runtime_archives(root) == {'ETHUSDT': str(preferred)}
+
+
+def test_non_btc_frozen_history_and_bar_cache(tmp_path, monkeypatch):
+    import hashlib
+    import pyarrow.parquet as pq
+    from ai_quant_factors.bitget.bar_cache import ClosedBarCache
+    from ai_quant_factors.bitget.market_storage import local_sync_bars
+    from ai_quant_factors.bitget.research_parquet import prepare_cached_snapshot
+
+    monkeypatch.setenv('BITGET_DATA_ROOT', str(tmp_path / 'shared'))
+    monkeypatch.setenv('BITGET_LOCAL_SYNC_ROOT', str(tmp_path / 'sync'))
+    source = tmp_path / 'dataset.sqlite'
+    seed(source, 'ETHUSDT')
+    request = {'spec': {'vt_symbol': 'BITGET_USDT-FUTURES_ETHUSDT.GLOBAL'}, 'data_format': 'sqlite'}
+    assert open_history(tmp_path, request).bars(0, MINUTE)[0]['close'] == 101
+    with sqlite3.connect(source) as db:
+        digest = hashlib.sha256(b''.join(json.dumps(row, separators=(',', ':')).encode()
+                                        for row in db.execute('SELECT * FROM candles'))).hexdigest()
+    parquet = tmp_path / 'dataset.parquet'
+    prepare_cached_snapshot(source, parquet, digest, tmp_path/'cache', symbol='ETHUSDT')
+    metadata = pq.read_schema(parquet).metadata
+    assert metadata[b'symbol'] == b'ETHUSDT' and metadata[b'category'] == b'USDT-FUTURES'
+    synced = local_sync_bars('ETHUSDT')
+    synced.mkdir(parents=True)
+    assert ClosedBarCache.for_symbol('ethusdt').root == synced
+    canonical = bars_path('ETHUSDT')
+    canonical.mkdir(parents=True)
+    assert ClosedBarCache(symbol='ETHUSDT').root == canonical
+    override = tmp_path / 'legacy'
+    monkeypatch.setenv('BITGET_BAR_CACHE', str(override))
+    assert ClosedBarCache().root == override
+
+
+def test_local_csv_and_explicit_research_dataset_are_symbol_scoped(tmp_path, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from vnpy.event import EventEngine
+    from vnpy.trader.constant import Exchange, Interval
+    from ai_quant_factors.bitget.local_research import LocalBacktester, LocalData
+    from ai_quant_factors.bitget.bitget_local_sync import BitgetHistorySource
+    from ai_quant_factors.bitget.local_history import SshHistorySource
+
+    monkeypatch.setenv('LOCAL_RESEARCH_DATA_FORMAT', 'sqlite')
+    source = SshHistorySource(alias='alternate-quant')
+    bt = LocalBacktester(EventEngine(), tmp_path / 'research', source=source)
+    data = LocalData(bt)
+    btc_cache = bt.cache
+    eth_source = bt.get_cache('ETHUSDT').source
+    assert eth_source.symbol == 'ETHUSDT' and eth_source.alias == 'alternate-quant'
+    assert source.symbol == 'BTCUSDT'
+    factory = object()
+    bt._base_source = BitgetHistorySource(market_factory=factory)
+    assert bt.get_cache('SOLUSDT').source.market_factory is factory
+    assert not data.has_personal_for('BTCUSDT') and not data.has_personal_for('ETHUSDT')
+    start = datetime(2026, 6, 1, tzinfo=timezone.utc)
+    csv_path = tmp_path / 'eth.csv'
+    csv_path.write_text(
+        'symbol,datetime,open,high,low,close,volume\nETHUSDT,2026-06-01T00:00:00Z,2500,2501,2499,2500,1\n',
+        encoding='utf-8',
+    )
+    _, _, count = data.import_data_from_csv(
+        csv_path, 'ETHUSDT', Exchange.GLOBAL, Interval.MINUTE, 'UTC',
+        'datetime', 'open', 'high', 'low', 'close', 'volume', '', '', '',
+    )
+    assert count == 1 and data.has_personal_for('ETHUSDT') and not data.has_personal_for('SOLUSDT')
+    assert data.all_local_symbols() == ['BTCUSDT', 'ETHUSDT', 'SOLUSDT']
+    assert data._cache_for('ETHUSDT') is bt.get_cache('ETHUSDT', personal=True)
+    assert bt.cache is btc_cache and bt._symbol == 'BTCUSDT'
+    rules = dict(quantity_step=.01, min_qty=.01, min_notional=5, price_step=.001)
+    assert bt.start_backtesting('PaperHeartbeatStrategy', 'ETHUSDT', Interval.MINUTE,
+        start, start + timedelta(minutes=1), .0006, 0, 1, .001, 10_000, {},
+        data_source='personal', contract_spec=rules)
+    bt.thread.join(timeout=30)
+    assert not bt.thread.is_alive() and bt.state == 'succeeded', bt.latest_progress
+    request = json.loads((bt.root / 'jobs' / bt.job_id / 'request.json').read_text(encoding='utf-8'))
+    assert request['spec']['contract_spec'] == rules
+    assert request['manifest']['data']['dataset_id'] == 'personal-csv'
+    assert bt.result['bars'][0]['close'] == 2500
+    assert bt.cache is btc_cache and bt._symbol == 'BTCUSDT'

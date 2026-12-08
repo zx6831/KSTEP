@@ -1,4 +1,6 @@
 """Keep cloud exchange credentials in the API process, outside the PAPER core."""
+from contextlib import closing
+import json
 from pathlib import Path
 import logging
 import math
@@ -7,9 +9,10 @@ from threading import Lock
 import time
 from urllib.parse import urlsplit
 from fastapi import HTTPException
+from ..market_storage import list_runtime_archives
 from ..private import PrivateRequestRejected
 from .real_v13_view import discover_hosted_strategies, hosted_v13
-from .real_v13_control import change as change_v13
+from .real_v13_control import change as change_v13, fetch as fetch_control
 from .real_v13_fills import RealV13FillHistory, fill_log
 
 
@@ -18,6 +21,7 @@ class ReadOnlyBridge:
         self.upstream=upstream;self.reader=None
         self.root = Path(root)
         self._hosted_scan_lock = Lock()
+        self._hosted_control_lock = Lock()
         self._hosted_scan_until = float('-inf')
         self._discovered_strategies = ()
         self.real_fill_history = RealV13FillHistory(self.root)
@@ -59,7 +63,7 @@ class ReadOnlyBridge:
             self.management=RealManagement(root)
             from .real_minute_probe import RealMinuteOrderProbe
             self.probe=RealMinuteOrderProbe(root,self._probe_source,self.trading,self.management)
-        if (Path(root)/'archive/public_candles.sqlite').is_file():
+        if (self.root / 'archive').is_dir() or list_runtime_archives(self.root, data_root=Path(source_root) / 'data/bitget'):
             from .trigger_history import TriggerHistory
             try:self.trigger_history=TriggerHistory(root,lambda: self.upstream('GET','/v1/snapshot'))
             except (OSError,sqlite3.Error):
@@ -149,7 +153,7 @@ class ReadOnlyBridge:
                 error = (state['real_account'].get('cta_log_error') if view == 'REAL' else None) or state.get('cta_log_error')
                 if error:raise HTTPException(503,error)
                 self.log_history.sync(state,force=True)
-                result=self.log_history.page(view,account,before=body.get('before'),limit=body.get('limit',200),strategy=body.get('strategy'))
+                result=self.log_history.page(view,account,before=body.get('before'),limit=body.get('limit',200),strategy=body.get('strategy'), symbol=body.get('symbol'))
             except (ValueError,TypeError,KeyError) as exc:raise HTTPException(400,str(exc)) from None
             return dict(result,context=dict(server_id=state['server_id'],engine_epoch=state['engine_epoch'],
                 environment=view,account_id=account,request_id=body.get('request_id')))
@@ -318,10 +322,10 @@ class ReadOnlyBridge:
                 v13_logs = []
                 for sid in (strategy_ids or ('v13', 'v14')):
                     rows = self._get_fill_history(sid).read(real.get('account_id')) or []
-                    v13_logs.extend(fill_log(fill, strategy=sid.upper()) for fill in rows)
+                    v13_logs.extend(dict(fill_log(fill, strategy=sid.upper()), symbol=fill['symbol']) for fill in rows)
                 real['logs'] = [*real.get('logs', []), *v13_logs[-300:]]
             except (OSError, sqlite3.Error, ValueError, KeyError, TypeError):
-                real['cta_log_error'] = '实盘 V13 成交日志暂不可用'
+                real['cta_log_error'] = '实盘策略成交日志暂不可用'
             result=dict(result,real_account=real)
         if is_snapshot:
             try:self.log_history.sync(result, v13_logs=v13_logs)
@@ -342,12 +346,12 @@ class ReadOnlyBridge:
         verb = action.rsplit('.', 1)[1]
         if (path != ('/v1/query' if verb in {'progress', 'fills'} else '/v1/commands')
                 or body.get('strategy_id') != name):
-            raise HTTPException(403, '实盘 V13 操作路径或实例身份无效')
+            raise HTTPException(403, f'实盘 {name} 操作路径或实例身份无效')
         state = self._probe_source()
         if any(body.get(key) != state.get(key) for key in ('server_id', 'engine_epoch')):
             raise HTTPException(409, '后台代次已变化，请刷新后再操作')
         if not self._real_context(body, state):
-            raise HTTPException(403, '实盘 V13 账户上下文无效')
+            raise HTTPException(403, f'实盘 {name} 账户上下文无效')
         real = state['real_account']
         try:
             if verb == 'progress':
@@ -357,7 +361,7 @@ class ReadOnlyBridge:
             elif verb == 'fills':
                 fills = fills_history.read(real['account_id'])
                 if fills is None:
-                    raise HTTPException(404, '此账户未部署实盘 V13')
+                    raise HTTPException(404, f'此账户未部署实盘 {name}')
                 result = {'fills': fills}
             else:
                 expires = body.get('expires_at')
@@ -367,18 +371,41 @@ class ReadOnlyBridge:
                     raise HTTPException(403, '实盘托管确认无效或已过期')
                 row = hosted_v13(self.root, real) if strategy == 'v13' else hosted_v13(self.root, real, strategy=strategy)
                 if not row or not row.get('control') or row['variables']['service_status'] != 'running':
-                    raise HTTPException(409, '实盘 V13 控制服务尚未就绪')
+                    raise HTTPException(409, f'实盘 {name} 控制服务尚未就绪')
                 if verb == 'start' and (row['variables']['pos'] is None or row['variables']['execution_blocked']):
                     raise HTTPException(409, '请等待账户与委托核对')
-                args = (self.root, real['account_id'], verb, body.get('revision'), body.get('request_id'))
-                result = change_v13(*args) if strategy == 'v13' else change_v13(*args, strategy=strategy)
+                account = real['account_id']
+                with self._hosted_control_lock:
+                    if verb == 'start':
+                        self._check_hosted_peers(account, strategy)
+                    args = (self.root, account, verb, body.get('revision'), body.get('request_id'))
+                    result = change_v13(*args) if strategy == 'v13' else change_v13(*args, strategy=strategy)
         except (OSError, sqlite3.Error) as exc:
-            raise HTTPException(503, '实盘 V13 状态暂不可用') from exc
+            raise HTTPException(503, f'实盘 {name} 状态暂不可用') from exc
         except (ValueError, TypeError, KeyError) as exc:
             raise HTTPException(409, str(exc)) from None
         return dict(result, context={'server_id': state['server_id'], 'engine_epoch': state['engine_epoch'],
                                     'environment': 'REAL', 'account_id': real['account_id'],
                                     'request_id': body.get('request_id')})
+
+    def _check_hosted_peers(self, account, strategy):
+        for peer in discover_hosted_strategies(self.root):
+            if peer == strategy:
+                continue
+            path = self.root / f'real_{peer}.sqlite'
+            with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True, timeout=.2)) as db:
+                db.execute('BEGIN')
+                row = db.execute('SELECT document FROM state WHERE id=1').fetchone()
+                state = json.loads(row[0]) if row else {}
+                if state.get('live') is not True or (state.get('binding') or {}).get('account_id') != account:
+                    continue
+                table = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='control'").fetchone()
+                control = fetch_control(db) if table else None
+            runtime = state.get('runtime') or {}
+            if (any(state.get(key) for key in ('can_open', 'pending', 'earn_op', 'fault'))
+                    or runtime.get('core_qty') or runtime.get('tactical_qty')
+                    or control and control['desired'] == 'running'):
+                raise ValueError(f'{peer.upper()} 正在管理此实盘子账户，请先停止并核对仓位和未决委托')
 
     def close(self):
         if self.trigger_history:self.trigger_history.close()

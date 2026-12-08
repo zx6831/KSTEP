@@ -149,3 +149,25 @@ def test_slow_failed_read_keeps_qt_alive_and_does_not_show_error_popup(app,monke
         with pytest.raises(httpx.ReadTimeout):session.request('POST','/v1/query',dict(action='cta.logs'))
         assert len(beats)>=3
     finally:timer.stop();session.http.close()
+
+
+def test_log_paging_passes_visible_strategy_and_symbol(app):
+    session = Session()
+    session.snapshot["strategies"][0]["symbol"] = "BITGET_USDT-FUTURES_ETHUSDT.GLOBAL"
+    session.paper_log.update(symbol="ETHUSDT", cursor={"time": 1794915000., "sequence": 7})
+    cta = RemoteCta(session)
+    main = SimpleNamespace(get_engine=lambda _: cta, get_gateway=lambda _: None,
+                           get_contract=lambda _: SimpleNamespace(gateway_name="PAPER"))
+    widget = BitgetCtaManager(main, session.events)
+    try:
+        widget.symbol_filter.setCurrentText("ETHUSDT")
+        widget._log_cur_btn.click()
+        assert "[ETHUSDT]" in widget.log_monitor.item(0, 1).text()
+        widget.log_monitor.load_older()
+        wait(app, lambda: not widget.log_monitor.loading)
+        assert session.queries[-1] == ("cta.logs", dict(
+            view="PAPER", before=session.paper_log["cursor"], limit=200, strategy="V13", symbol="ETHUSDT"))
+    finally:
+        widget.close()
+        widget.deleteLater()
+        app.processEvents()

@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from math import isfinite
 from pathlib import Path
 
-from .backtest_archive import BacktestArchive
+from .backtest_archive import BacktestArchive, normalized_symbol, saved_pricetick
 from .local_history import MINUTE, read_archive
 
 PERIODS = {"15m": 15 * MINUTE, "1h": 60 * MINUTE, "4h": 240 * MINUTE}
@@ -53,34 +53,27 @@ def aggregate(rows, start, end, step, base=MINUTE):
 
 class ReplayHistory:
     def __init__(self, engine, job, result):
-        from .gateway import api_symbol, native_symbol
+        from .gateway import native_symbol
 
         manifest = result.get("research_manifest") or {}
         parameters = manifest.get("parameters") or {}
         data = manifest.get("data") or {}
-        raw_vt = parameters.get("vt_symbol") or ""
-        if not raw_vt and parameters.get("symbol"):
+        root = getattr(engine, "root", None)
+        archive = BacktestArchive(root) if root is not None else None
+        request_spec = {}
+        manifest_symbol = normalized_symbol(parameters.get("vt_symbol"), parameters.get("symbol"), data.get("contract"))
+        manifest_tick = saved_pricetick(parameters, data)
+        if archive is not None and (not manifest_symbol or manifest_tick is None):
             try:
-                raw_vt = f"{native_symbol(api_symbol(str(parameters['symbol'])))}.GLOBAL"
-            except ValueError:
-                raw_vt = ""
-        if not raw_vt and data.get("contract") == "BTCUSDT.USDT-FUTURES":
-            raw_vt = CONTRACT
-        elif not raw_vt and isinstance(data.get("contract"), str) and data["contract"].endswith(".USDT-FUTURES"):
-            try:
-                raw_vt = f"{native_symbol(api_symbol(data['contract'].removesuffix('.USDT-FUTURES')))}.GLOBAL"
-            except ValueError:
-                raw_vt = ""
-        self.contract = raw_vt or None
-        self._api_symbol = None
-        if self.contract:
-            try:
-                raw_contract = self.contract.removesuffix(".GLOBAL")
-                sym = api_symbol(raw_contract)
-                if self.contract == f"{native_symbol(sym)}.GLOBAL":
-                    self._api_symbol = sym
-            except ValueError:
-                self._api_symbol = None
+                request_spec = archive.request_spec(job)
+            except (OSError, ValueError):
+                pass
+        request_symbol = normalized_symbol(request_spec.get("vt_symbol"), request_spec.get("symbol"))
+        self._api_symbol = manifest_symbol or request_symbol or None
+        self.contract = f"{native_symbol(self._api_symbol)}.GLOBAL" if self._api_symbol else None
+        self.pricetick = manifest_tick
+        if self.pricetick is None and (not request_symbol or request_symbol == self._api_symbol):
+            self.pricetick = saved_pricetick(request_spec)
         self.strategy = parameters.get("class_name")
         self.dataset = data.get("dataset_id")
         if self.dataset is None and data.get("verification_status") == "personal_local":
@@ -89,13 +82,12 @@ class ReplayHistory:
         self.base = {"1m": MINUTE, "1h": PERIODS["1h"]}.get(parameters.get("interval"))
         self.frozen = self.cache = None
         self.archives = ()
-        root = getattr(engine, "root", None)
         bounds = manifest.get("evaluation_range") or {}
         self.start = data.get("start_ms", bounds.get("start_ms", 0))
         self.end = data.get("end_ms", bounds.get("end_ms", 0))
-        if root is not None and self._api_symbol is not None:
+        if archive is not None and self._api_symbol is not None:
             if self.start < self.end:
-                self.frozen = BacktestArchive(root).frozen_dataset(job, manifest)
+                self.frozen = archive.frozen_dataset(job, manifest)
             if hasattr(engine, "get_cache"):
                 if self.dataset in {"personal-csv", "public-local-history"}:
                     self.cache = engine.get_cache(self._api_symbol, personal=(self.dataset == "personal-csv"))
@@ -103,12 +95,19 @@ class ReplayHistory:
                 self.cache = getattr(engine, "personal_cache", None)
             elif self.dataset == "public-local-history":
                 self.cache = getattr(engine, "server_cache", None)
+            if self.cache is not None and not hasattr(engine, "get_cache"):
+                if normalized_symbol(getattr(self.cache, "symbol", None)) != self._api_symbol:
+                    self.cache = None
             if self.dataset == "public-local-history" and self.cache is not None:
                 self.archives = tuple(Path(path) for path in getattr(self.cache, "seed_paths", ()))
 
     def details(self, trade):
-        return {**trade, "contract": self.contract, "strategy": self.strategy, "dataset": self.dataset,
-                "windows": {period: replay_window(trade, step) for period, step in PERIODS.items()}}
+        details = {**trade, "contract": self.contract, "symbol": self._api_symbol,
+                   "strategy": self.strategy, "dataset": self.dataset,
+                   "windows": {period: replay_window(trade, step) for period, step in PERIODS.items()}}
+        if self.pricetick is not None:
+            details["pricetick"] = self.pricetick
+        return details
 
     def external_minutes(self, start, end):
         if start >= end:

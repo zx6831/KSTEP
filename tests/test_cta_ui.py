@@ -248,3 +248,115 @@ def test_cta_workbench_init_spawns_no_stray_top_level_windows():
         app.removeEventFilter(spy)
 
     assert popups == []
+
+
+def test_symbol_editor_and_strategy_sidebar_use_contract_metadata(monkeypatch):
+    from PySide6 import QtTest, QtWidgets
+    from vnpy.event import Event, EventEngine
+    from ai_quant_factors.bitget import cta_ui
+
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    monkeypatch.setattr(cta_ui, "discover_all_symbols", lambda: ["DOGEUSDT"])
+    specs = {
+        "ETHUSDT": dict(minOrderQty="0.05", quantityMultiplier="0.01", minOrderAmount="10"),
+        "SOLUSDT": dict(minOrderQty="0.1", quantityMultiplier="0.1", minOrderAmount="5"),
+    }
+    snapshot = dict(symbol="BTCUSDT", symbols=[{"symbol": "ETHUSDT"}, "SOLUSDT"],
+                    instrument_specs=specs, tickers={"ETHUSDT": {"last": 100}})
+    cta = SimpleNamespace(
+        session=SimpleNamespace(snapshot=snapshot), init_engine=lambda: None,
+        get_all_strategy_class_names=lambda: ["PaperHeartbeatStrategy"],
+        init_all_strategies=lambda: None, start_all_strategies=lambda: None,
+        stop_all_strategies=lambda: None,
+    )
+    main = SimpleNamespace(
+        get_engine=lambda _: cta, get_gateway=lambda _: None,
+        get_contract=lambda _: SimpleNamespace(gateway_name="PAPER"),
+        get_all_contracts=lambda: [SimpleNamespace(vt_symbol="BITGET_USDT-FUTURES_XRPUSDT.GLOBAL")],
+    )
+    widget = cta_ui.BitgetCtaManager(main, EventEngine())
+    try:
+        widget.set_favorite_symbols(["PEPEUSDT"])
+        widget.set_initial_symbol("ETHUSDT")
+        editor = cta_ui.DescriptiveSettingEditor(
+            {"fixed_size": 0.001}, class_name="PaperHeartbeatStrategy", main_engine=main, cta_engine=cta,
+            initial_symbol=widget._initial_symbol, favorite_symbols=widget._favorite_symbols,
+        )
+        picker = editor.edits["vt_symbol"][0]
+        assert [picker.itemText(i) for i in range(picker.count())] == [
+            "ETHUSDT", "PEPEUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT",
+        ]
+        assert editor.get_setting()["fixed_size"] == 0.1
+        assert editor.get_setting()["vt_symbol"] == "BITGET_USDT-FUTURES_ETHUSDT.GLOBAL"
+        picker.setCurrentText("SOLUSDT")
+        assert editor.get_setting()["fixed_size"] == 0.1
+        size = editor.edits["fixed_size"][0]
+        size.selectAll()
+        QtTest.QTest.keyClicks(size, "0.23")
+        picker.setCurrentText("ETHUSDT")
+        assert editor.get_setting()["fixed_size"] == 0.23
+        for sym in ("BTCUSDT", "ETHUSDT"):
+            widget.process_strategy_event(Event("eCtaStrategy", dict(
+                strategy_name=f"test_{sym}", class_name="PaperHeartbeatStrategy",
+                vt_symbol=f"BITGET_USDT-FUTURES_{sym}.GLOBAL", variables={"pos": 0.2, "target_qty": 0.3},
+            )))
+        widget.symbol_filter.setCurrentText("ETHUSDT")
+        assert widget._find_item("test_BTCUSDT").isHidden()
+        assert widget.current_strategy_name() == "test_ETHUSDT"
+        assert widget.position_label.text() == "0.2 ETH"
+        assert widget.trigger_monitor.symbol_badge.text() == "ETHUSDT"
+        assert cta_ui._safe_sym_label("") == cta_ui._base_coin("bad") == ""
+        editor.close()
+    finally:
+        widget.close()
+        widget.deleteLater()
+        app.processEvents()
+
+
+def test_template_dialog_keeps_same_class_instances_distinct():
+    from PySide6 import QtWidgets
+    from ai_quant_factors.bitget.cta_ui import StrategyTemplateDialog
+
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    template = "BtcUsdtV14DualCoreStrategy"
+    dialog = StrategyTemplateDialog([template], existing={template: ["V14_ETH", "V14_SOL"]},
+                                    symbols={"V14_ETH": "ETHUSDT", "V14_SOL": "SOLUSDT"})
+    try:
+        dialog.template_list.setCurrentRow(1)
+        assert dialog.selected_class_name() == template
+        assert dialog.selected_instance_name() == "V14_SOL"
+        assert "SOLUSDT" in dialog._selected_title.text()
+    finally:
+        dialog.close()
+        dialog.deleteLater()
+        app.processEvents()
+
+
+def test_paper_trade_marks_use_strategy_symbol_when_chart_is_btc():
+    import time
+    from PySide6 import QtWidgets
+    from ai_quant_factors.bitget.cta_trade_monitor import CtaTradeHistoryWidget
+
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    snapshot = dict(symbol="BTCUSDT", generated_at=time.time(), market_fresh=True, ticker={"last": 60_000},
+                    tickers={"BITGET_USDT-FUTURES_ETHUSDT": {"last": 2050},
+                             "SOLUSDT": {"last": 100, "fresh": False}})
+    cta = SimpleNamespace(session=SimpleNamespace(snapshot=snapshot))
+    trade = dict(tradeid="01", time="2026-11-18T00:00:01+08:00", symbol="ETHUSDT",
+                 position_side="long", margin_mode="crossed", direction="多",
+                 strategy_owner="CtaStrategy_eth", price=2000, volume=0.2, fee=0, realized=0)
+    widget = CtaTradeHistoryWidget(SimpleNamespace(), cta)
+    try:
+        widget.set_strategy("eth")
+        marks = widget.marks()
+        assert marks == {"BTCUSDT": 60_000, "ETHUSDT": 2050}
+        widget.render(dict(fills=[trade]), marks)
+        assert widget.table.item(0, 8).text() == "+10"
+        assert widget.table.horizontalHeaderItem(12).text() == "合约"
+        assert widget.table.item(0, 12).text() == "ETHUSDT"
+        snapshot["market_fresh"] = False
+        assert widget.marks() == {"ETHUSDT": 2050}
+    finally:
+        widget.close()
+        widget.deleteLater()
+        app.processEvents()

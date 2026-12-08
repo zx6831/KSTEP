@@ -1,5 +1,6 @@
 """Local research candles, with bounded read-only exports over the existing SSH host."""
 from datetime import datetime, timezone, timedelta
+from contextlib import closing
 import hashlib
 import json
 import math
@@ -11,7 +12,7 @@ import time
 
 from .file_lock import exclusive_file_lock
 from .gateway import api_symbol
-from .market_storage import resolve_archive_path
+from .market_storage import resolve_archive_path, resolve_runtime_archive, local_sync_archive
 
 MINUTE = 60_000
 PROJECT = Path(__file__).resolve().parents[3]
@@ -48,7 +49,7 @@ def read_archive(path, start, end, symbol='BTCUSDT'):
     """Short SQLite read transaction; never copies an open DB or writes its files."""
     sym = api_symbol(symbol)
     path=Path(path).resolve()
-    with sqlite3.connect(path.as_uri()+'?mode=ro',uri=True,timeout=2) as db:
+    with closing(sqlite3.connect(path.as_uri()+'?mode=ro',uri=True,timeout=2)) as db:
         db.execute('PRAGMA query_only=ON')
         meta=dict(db.execute('SELECT key,value FROM metadata'))
         if meta.get('symbol')!=sym or meta.get('category')!='USDT-FUTURES':
@@ -106,14 +107,13 @@ class SshHistorySource:
 
 
 class HistoryCache:
-    def __init__(self,path,source=None,seed_paths=None,symbol='BTCUSDT'):
+    def __init__(self,path,source=None,seed_paths=None,symbol='BTCUSDT', *, runtime_root=None):
         self.symbol = api_symbol(symbol)
         self.path=Path(path).resolve();self.path.parent.mkdir(parents=True,exist_ok=True)
         self.source=source or SshHistorySource(symbol=self.symbol)
         if getattr(self.source, 'symbol', self.symbol) != self.symbol:
             raise ValueError('历史行情源合约与本地缓存合约不一致')
-        self.seed_paths=list(seed_paths) if seed_paths is not None else [
-            resolve_archive_path(self.symbol)]
+        self.seed_paths = list(seed_paths) if seed_paths is not None else self.public_seed_paths(runtime_root)
         deadline = time.monotonic() + 5.0
         while True:
             try:
@@ -152,6 +152,18 @@ class HistoryCache:
                 if 'locked' not in str(exc).lower() or time.monotonic() >= deadline:
                     raise
                 time.sleep(0.05)
+
+    def public_seed_paths(self, runtime_root=None):
+        paths = [resolve_archive_path(self.symbol), local_sync_archive(self.symbol)]
+        if runtime_root is None:
+            folder = self.path.parent
+            if folder.parent.name == 'symbols':
+                folder = folder.parent.parent
+            if folder.name == 'research':
+                runtime_root = folder.parent
+        if runtime_root is not None:
+            paths.insert(0, resolve_runtime_archive(runtime_root, self.symbol))
+        return list(dict.fromkeys(paths))
 
     def db(self):
         db=sqlite3.connect(self.path,timeout=15)
@@ -211,7 +223,7 @@ class HistoryCache:
         checked_stop(stop);offline=False
         with exclusive_file_lock(self.path.with_suffix('.sync.lock')):
             # Seed only the requested absent ranges from existing public archives.
-            for seed in self.seed_paths:
+            for seed in (() if self.seed_suppressed() else self.seed_paths):
                 if not Path(seed).is_file() or Path(seed).resolve()==self.path:continue
                 for left,right in self.missing(start,end):
                     for a in range(left,right,6000*MINUTE):
@@ -315,12 +327,18 @@ class HistoryCache:
                     raise
         return destination
 
-    def delete(self,interval):
+    def seed_suppressed(self):
+        with closing(self.db()) as db:
+            return db.execute("SELECT 1 FROM metadata WHERE key='skip_public_seed'").fetchone() is not None
+
+    def delete(self,interval, *, suppress_seed=False):
         if interval!='1m':return 0  # Hour bars are a derived view of minute data.
         with exclusive_file_lock(self.path.with_suffix('.sync.lock')):
-            with self.db() as db:
+            with closing(self.db()) as db, db:
                 count=db.execute('SELECT count(*) FROM candles').fetchone()[0]
                 db.execute('DELETE FROM candles');db.execute('DELETE FROM receipts')
+                if suppress_seed:
+                    db.execute("INSERT OR REPLACE INTO metadata VALUES ('skip_public_seed','1')")
         return count
 
 

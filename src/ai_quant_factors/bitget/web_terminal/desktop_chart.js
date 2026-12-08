@@ -10,6 +10,15 @@
  function repaint(){if(typeof scheduleCharts==='function')scheduleCharts(false);else renderCandle();}
  function period(){return model?.period||'15m';}
  function symbol(){return model?.symbol||'BTCUSDT';}
+ function indicatorLookback(){
+  if(typeof chartIndicatorWarmup==='function')return chartIndicatorWarmup().prefetch;
+  return state.ema?240:warmup;
+ }
+ function canLoadMore(){
+  if(!desktop)return false;
+  const entry=history.get(period(),symbol());
+  return !entry.exhausted&&!entry.error;
+ }
  function isLoadingInitialHistory(){
   const entry=history.get(period(),symbol());
   return state.expanded&&!bars.length&&entry.loading&&slowInitialRequests.get(entry)!==entry.request;
@@ -33,24 +42,27 @@
    preparing.setAttribute('role','status');preparing.setAttribute('aria-label','正在准备 K 线与均线');
    document.querySelector('.chart-canvas')?.appendChild(preparing);
   }
-  if(loadingContent&&typeof syncChartViewSkeleton==='function')syncChartViewSkeleton();
-  preparing.hidden=!loadingContent||document.getElementById('chartViewSkeleton')?.hidden===false;
+  const expanding=document.documentElement.dataset.viewTransition==='to-chart';
+  if(loadingContent&&!expanding&&typeof syncChartViewSkeleton==='function')syncChartViewSkeleton();
+  preparing.hidden=expanding||!loadingContent||document.getElementById('chartViewSkeleton')?.hidden===false;
  }
  function pump(){
   if(!desktop||!state.expanded)return;
-  const key=period(),sym=symbol(),entry=history.get(key,sym),end=state.end??bars.length,lookback=state.ma?warmup:0;
+  const key=period(),sym=symbol(),entry=history.get(key,sym),end=state.end??bars.length,lookback=indicatorLookback();
   if(!entry.loading&&!entry.exhausted&&!entry.error){
    const view=[sym,key,entry.bars,end,state.count,lookback];
    if(!lastWindow||view.some((value,i)=>value!==lastWindow[i])){
     lastWindow=view;
     const gap=history.missingBefore(key,end,state.count,lookback,sym);
     const missing=state.count+lookback-end;
-    if(gap!=null||missing>0||end-state.count<Math.max(state.count,lookback)+lookback){
+    const prefetchMargin=Math.max(state.count,lookback)+lookback;
+    if(gap!=null||missing>0||end-state.count<prefetchMargin){
      const gapIndex=gap==null?null:history.anchor(key,gap,sym)-1;
      const required=gapIndex==null?missing:state.count+lookback-(end-gapIndex);
-     // Paint after the first public page, including the 90-day request window for daily bars.
-     const pageSize=end===0?(key==='1d'?90:100):512;
-     const limit=required>0?Math.min(pageSize,required):pageSize;
+     // Fetch full viewport + indicator warmup on cold paint, plus pan/zoom headroom on backfill.
+     const pageSize=512;
+     const desired=end===0?Math.max(state.count+lookback,256):(required>0?Math.max(required+lookback,256):pageSize);
+     const limit=Math.min(pageSize,Math.max(1,desired));
      const request=history.request(key,gap,limit,sym);
      if(request){
       if(!bars.length&&document.querySelector('html:not([data-page="chart-only"]) #chartViewSkeleton')){
@@ -111,7 +123,7 @@
   }
   pump();
  };
- window.DesktopChart={chartUpdates,isLoadingInitialHistory,attach(target){
+ window.DesktopChart={chartUpdates,isLoadingInitialHistory,canLoadMore,attach(target){
   desktop=target;
   target.chart_history.connect(raw=>{
    const page=JSON.parse(raw);if(!history.accept(page))return;

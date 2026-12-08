@@ -21,8 +21,13 @@ from vnpy.event import Event
 from vnpy.trader.constant import Direction,Exchange,Interval,Offset,Status
 from vnpy.trader.object import BarData,LogData,OrderData,TradeData
 
-HISTORY_QUERIES = frozenset({'account.analysis', 'cta.trigger_progress',
-                             'real.v13.progress', 'real.v13.fills', 'real.v14.progress', 'real.v14.fills'})
+HISTORY_QUERIES = frozenset({'account.analysis', 'cta.trigger_progress'})
+
+
+def _is_history_query(action):
+    return isinstance(action, str) and (
+        action in HISTORY_QUERIES or (action.startswith('real.') and action.endswith(('.progress', '.fills')))
+    )
 
 
 def native_wait(function=None, *, progress=True, report_errors=True):
@@ -134,7 +139,7 @@ class RemoteSession:
     @native_wait(progress=False, report_errors=False)
     def request(self,method,path,body=None):
         stream=getattr(self,'stream',None)
-        bulk=path=='/v1/query' and body and body.get('action') in HISTORY_QUERIES
+        bulk=path=='/v1/query' and body and _is_history_query(body.get('action'))
         if stream and not bulk and (path in {'/v1/query','/v1/commands'} or path.startswith('/v1/commands/')):
             response=stream.request(method,path,body)
             if response['status']>=400:raise RemoteHttpError(str(response['data'].get('detail','后台请求失败')),response['status'])
@@ -271,7 +276,7 @@ class RemoteSession:
 
     def query(self,action,**values):
         previous=self.snapshot
-        s=self._history_context() if action in HISTORY_QUERIES else self.refresh()
+        s=self._history_context() if _is_history_query(action) else self.refresh()
         identity=uuid.uuid4().hex
         view=values.pop('view','PAPER')
         account=s.get('real_account',{}).get('account_id') if view=='REAL' else selected_account(s)
@@ -429,7 +434,8 @@ class RemoteCta:
                 self.session.events.put(Event(EVENT_CTA_STRATEGY,data))
     def init_engine(self):self.update(self.session.snapshot,force=True)
     def get_log_history(self):return self.log_history.get()
-    def load_log_history(self,before=None):return self.log_history.page(before)
+    def load_log_history(self, before=None, *, strategy=None, symbol=None):
+        return self.log_history.page(before, strategy=strategy, symbol=symbol)
     def load_trigger_progress(self,strategy,before=None):
         return self.session.query('cta.trigger_progress',strategy=strategy,before=before)
     def get_all_strategy_class_names(self):return list(self.classes)
@@ -757,9 +763,13 @@ class RemoteData:
         fieldnames=['symbol','datetime','open','high','low','close','volume'] if has_symbol else ['datetime','open','high','low','close','volume']
         writer=csv.DictWriter(output,fieldnames=fieldnames)
         writer.writeheader();stamps=[]
+        zone = ZoneInfo(tz_name)
         for row in rows:
-            stamp=datetime.strptime(row[datetime_head],datetime_format) if datetime_format else date(row[datetime_head])
-            stamp=stamp.replace(tzinfo=ZoneInfo(tz_name));stamps.append(stamp)
+            value = row[datetime_head]
+            stamp = (datetime.strptime(value, datetime_format) if datetime_format
+                     else datetime.fromisoformat(value.replace('Z', '+00:00')))
+            stamp = stamp.astimezone(zone) if stamp.tzinfo is not None else stamp.replace(tzinfo=zone)
+            stamps.append(stamp)
             payload_row=dict(datetime=stamp.isoformat(),open=row[open_head],high=row[high_head],
                 low=row[low_head],close=row[close_head],volume=row[volume_head])
             if has_symbol:

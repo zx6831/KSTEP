@@ -74,16 +74,17 @@ class ClientLoadingOverlay(ShimmerSurface):
         self.paint_sheen(painter, palette, bones)
 
     def _paint_terminal(self, bone, hairline, width, height):
-        # 1. Unified 54px topnav (brand mark + wordmark + 4 icon+label nav links + theme circle + account pill)
+        # 1. Unified 54px topnav (brand mark + wordmark + 4 nav links + settings + theme + account pill)
         nav_h = 54.0
         bone(24.0, 15.0, 24.0, 24.0, "base", 6.0)
         bone(56.0, 20.0, 84.0, 14.0, "base", 4.0)
         nav_cursor = 174.0
         for label_w in (36.0, 56.0, 36.0, 56.0):
-            if nav_cursor + 20.0 + label_w < width - 190.0:
+            if nav_cursor + 20.0 + label_w < width - 236.0:
                 bone(nav_cursor, 20.0, 14.0, 14.0, "soft", 4.0)
                 bone(nav_cursor + 20.0, 21.5, label_w, 11.0, "base", 4.0)
                 nav_cursor += 20.0 + label_w + 24.0
+        bone(width - 224.0, 10.0, 34.0, 34.0, "base", 17.0)
         bone(width - 178.0, 10.0, 34.0, 34.0, "base", 17.0)
         bone(width - 132.0, 11.0, 108.0, 32.0, "base", 16.0)
         hairline(0.0, nav_h - 1.0, width, 1.0)

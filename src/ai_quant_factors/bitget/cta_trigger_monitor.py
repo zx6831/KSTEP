@@ -15,7 +15,10 @@ from PySide6.QtWebEngineWidgets import QWebEngineView
 from vnpy.trader.ui import QtCore, QtGui, QtWidgets
 
 from .appearance import colors
+from .cta_components import format_price
+from .appearance import NUMERIC_FONT
 from .cta_presentation import cta_icon, cta_tokens
+from .strategy_catalog import normalized_strategy_symbol
 from .trigger_presentation import cooldown_duration
 
 DAY = 86_400
@@ -251,6 +254,7 @@ class CtaTriggerMonitor(QtWidgets.QWidget):
         super().__init__()
         self.cta = cta
         self.strategy = ""
+        self.symbol = ""
         self.supported = False
         self.active = False
         self.revision = 0
@@ -286,6 +290,10 @@ class CtaTriggerMonitor(QtWidgets.QWidget):
         self.summary = QtWidgets.QLabel("触发进度 —")
         self.summary.setObjectName("triggerSummary")
         score_row.addWidget(self.summary)
+        self.symbol_badge = QtWidgets.QLabel()
+        self.symbol_badge.setProperty("ctaCountBadge", True)
+        self.symbol_badge.hide()
+        score_row.addWidget(self.symbol_badge)
 
         self.progress_bar = QtWidgets.QProgressBar()
         self.progress_bar.setObjectName("triggerGauge")
@@ -404,13 +412,13 @@ class CtaTriggerMonitor(QtWidgets.QWidget):
                 color:{c['text']};
                 font-size:22px;
                 font-weight:600;
-                font-family:Bahnschrift,'Microsoft YaHei UI',sans-serif;
+                font-family:'{NUMERIC_FONT}', Consolas, monospace;
             }}
             QLabel#triggerDecision {{
                 color:{c['text2']};
                 font-size:12px;
                 font-weight:500;
-                font-family:Bahnschrift,'Microsoft YaHei UI',monospace;
+                font-family:'{NUMERIC_FONT}', Consolas, monospace;
                 background:transparent;
                 border:0;
                 padding:0 8px;
@@ -423,7 +431,7 @@ class CtaTriggerMonitor(QtWidgets.QWidget):
             QFrame#triggerEmptyIconBox {{
                 background:{c['surface_soft']};
                 border:1px solid {c['stroke']};
-                border-radius:8px;
+                border-radius:10px;
             }}
             QLabel#triggerEmptyTitle {{
                 color:{c['text']};
@@ -437,10 +445,10 @@ class CtaTriggerMonitor(QtWidgets.QWidget):
             QWidget#ctaTriggerMonitor QPushButton {{
                 min-height:30px;
                 padding:0 12px;
-                border-radius:6px;
+                border-radius:7px;
                 font-size:12px;
                 font-weight:600;
-                background:{c['panel']};
+                background:{c['surface']};
                 border:1px solid {c['stroke']};
                 color:{c['text2']};
             }}
@@ -466,7 +474,10 @@ class CtaTriggerMonitor(QtWidgets.QWidget):
         self.retry_button.setEnabled(not self.busy)
         self.chart_stack.setCurrentWidget(self.empty_page)
 
-    def set_strategy(self, name, class_name, runtime_state):
+    def set_strategy(self, name, class_name, runtime_state, symbol=None):
+        symbol = normalized_strategy_symbol(symbol)
+        self.symbol_badge.setText(symbol)
+        self.symbol_badge.setVisible(bool(symbol))
         supported = class_name in {V13, V14} and hasattr(self.cta, "load_trigger_progress")
         try:
             self.hint = datetime.fromisoformat(json.loads(runtime_state)["last_when"]).timestamp() if runtime_state else None
@@ -477,9 +488,9 @@ class CtaTriggerMonitor(QtWidgets.QWidget):
         account = snapshot.get("real_account", {}).get("account_id") if getattr(self.cta, "builtin_only", False) else snapshot.get('account_id','SIM')
         scope = (snapshot.get("server_id"), snapshot.get("engine_epoch"), account,
                  None if getattr(self.cta,'builtin_only',False) else snapshot.get('paper_epoch'))
-        if (self.strategy, self.supported, self.scope) == (name, supported, scope):
+        if (self.strategy, self.symbol, self.supported, self.scope) == (name, symbol, supported, scope):
             return
-        self.strategy, self.supported, self.scope = name, supported, scope
+        self.strategy, self.symbol, self.supported, self.scope = name, symbol, supported, scope
         self.revision += 1
         self.has_loaded = False
         self.rows.clear()
@@ -610,14 +621,17 @@ class CtaTriggerMonitor(QtWidgets.QWidget):
             self.progress_bar.style().unpolish(self.progress_bar)
             self.progress_bar.style().polish(self.progress_bar)
             self.progress_bar.setVisible(not cooldown)
+            if not self.symbol and (symbol := normalized_strategy_symbol(point.get("symbol"))):
+                self.symbol_badge.setText(symbol)
+                self.symbol_badge.show()
             self.updated.setText(f"最近决策 {local_time(point['time'])} · 每 15 分钟 · 北京时间")
-            self.decision.setText(f"{point['trade'] or point['action']}  ·  {point['price']:,.1f} USDT")
+            self.decision.setText(f"{point['trade'] or point['action']}  ·  {format_price(point['price'])} USDT")
             if cooldown:
                 self.updated.setText(
                     f"预计剩余 {cooldown_duration(cooldown)} · "
                     f"预计可评估开仓 {local_time(cooldown['eligible_at'])}（北京时间）\n"
                     f"按最近决策 {local_time(point['time'])} 估算 · 每 15 分钟更新")
-                self.decision.setText(f"主仓冷却  ·  {point['price']:,.1f} USDT")
+                self.decision.setText(f"主仓冷却  ·  {format_price(point['price'])} USDT")
             self.decision.show()
         else:
             self._summary("")

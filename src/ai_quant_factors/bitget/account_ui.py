@@ -5,7 +5,7 @@ import time
 from datetime import timedelta
 from math import isfinite
 
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtSvg, QtWidgets
 
 from .account_performance_chart import AccountPerformanceChart
 from .account_analysis_data import daily_settled_pnl, equity_drawdowns as equity_drawdowns, project_daily
@@ -191,6 +191,25 @@ class PaperSettingsWidget(QtWidgets.QWidget):
             self.reload()
 
 
+def _pencil_icon(stroke: str, size: int = 15) -> QtGui.QIcon:
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" '
+        f'stroke="{stroke}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">'
+        '<path d="m15 5 4 4"/>'
+        '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/>'
+        "</svg>"
+    ).encode("utf-8")
+    renderer = QtSvg.QSvgRenderer(QtCore.QByteArray(svg))
+    px = size * 2
+    pixmap = QtGui.QPixmap(px, px)
+    pixmap.setDevicePixelRatio(2.0)
+    pixmap.fill(QtCore.Qt.GlobalColor.transparent)
+    painter = QtGui.QPainter(pixmap)
+    renderer.render(painter, QtCore.QRectF(0, 0, size, size))
+    painter.end()
+    return QtGui.QIcon(pixmap)
+
+
 class AccountAnalysisWidget(QtWidgets.QWidget):
     environment = "PAPER"
 
@@ -225,10 +244,26 @@ class AccountAnalysisWidget(QtWidgets.QWidget):
         self.route = self.route_pill.label
         heading.addWidget(self.route_pill)
         heading.addStretch()
+        self._edit_account_btn = None
         if not self.real:
-            settings = identify(QtWidgets.QPushButton("设置"), "accountOpenSettings", "模拟账户设置")
+            settings = identify(QtWidgets.QToolButton(), "accountOpenSettings", "编辑账户")
+            settings.setToolTip("编辑账户")
+            settings.setFixedSize(32, 32)
+            settings.setIconSize(QtCore.QSize(15, 15))
+            settings.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+            settings.setIcon(_pencil_icon(colors()["secondary"]))
             settings.clicked.connect(self.open_settings)
             heading.addWidget(settings)
+            self._edit_account_btn = settings
+            theme = getattr(QtWidgets.QApplication.instance(), "terminal_theme", None)
+            if theme is not None:
+                def _refresh_edit_icon(*_, btn=settings):
+                    try:
+                        btn.setIcon(_pencil_icon(colors()["secondary"]))
+                    except RuntimeError:
+                        pass
+                theme.changed.connect(_refresh_edit_icon)
+                self.destroyed.connect(lambda *_: self._disconnect_edit_icon(theme, _refresh_edit_icon))
         layout.addLayout(heading)
         self.notice = QtWidgets.QLabel()
         self.notice.setWordWrap(True)
@@ -409,6 +444,12 @@ class AccountAnalysisWidget(QtWidgets.QWidget):
             return
         self.curve.apply_chart_theme()
         self.calendar.apply_chart_theme()
+
+    def _disconnect_edit_icon(self, theme, slot):
+        try:
+            theme.changed.disconnect(slot)
+        except (RuntimeError, TypeError):
+            pass
 
     def open_settings(self):
         if not hasattr(self, "settings_window"):

@@ -212,7 +212,7 @@ def test_chart_retains_plot_on_hover_and_switches_cached_period(terminal):
       canvas.dispatchEvent(new PointerEvent('pointermove',{pointerId:1,isPrimary:true,clientX:rect.left+350,clientY:rect.top+100}));
       renderCandle();
       const panned=state.end<fast.length&&plot.firstElementChild!==first&&plot.querySelectorAll('path').length<100;
-      switchChartPeriod('1h',slow);renderCandle();
+      switchChartPeriod('1h',slow);paintHome();
       return hoverOnly&&panned&&svg.firstElementChild===plot&&drag===null&&state.end===null&&
         $('periodText').textContent==='1h'&&q('[data-period="60"]').classList.contains('active')&&
         Number(svg.querySelector('[data-chart-volume]').dataset.chartVolume)===slow.at(-1).volume;
@@ -278,6 +278,68 @@ def setup_symbol_snapshots(js):
       window.activeSymbols=()=>qa('#symbolList .symbol-row.active').map(row=>row.dataset.symbol).join(',');""")
 
 
+@pytest.mark.parametrize('page', ['backtest', 'data'])
+def test_secondary_dialog_coalesces_home_updates_after_close(terminal, page):
+    _, view, _, js = terminal
+    view.show()
+    setup_symbol_snapshots(js)
+    js("""for(const id of ['overviewView','miniChart']){
+        const fail=()=>{throw Error('hidden overview layout read');};
+        $(id).getClientRects=$(id).getBoundingClientRect=fail;
+        for(const key of ['clientWidth','clientHeight','offsetWidth','offsetHeight'])
+          Object.defineProperty($(id),key,{get:fail});
+      }
+      receive({...symbolSnapshot,guard:['PAPER','epoch','SIM']});""")
+    wait_for_js(js, "$('terminalSkeleton').hidden&&q('.last-price').textContent==='65,000.0'")
+    result = json.loads(js(f"""JSON.stringify((()=>{{
+      delete window.RemoteDesktop;
+      window.__api=async (_url,_method,payload)=>({{context:{{request_id:payload.request_id}},database:[]}});
+      window.homeFrames=[];
+      requestAnimationFrame=callback=>homeFrames.push(callback);
+      const calls=window.homeCalls={{market:0,tables:0,sort:0,account:0,ticket:0}};
+      const market=renderMarket,tables=renderTables,sort=sortSymbolRows,account=renderAccount,ticketPanel=renderTicket;
+      renderMarket=()=>{{calls.market++;market();}};
+      renderTables=()=>{{calls.tables++;tables();}};
+      sortSymbolRows=rows=>{{calls.sort++;return sort(rows);}};
+      renderAccount=()=>{{calls.account++;account();}};
+      renderTicket=()=>{{calls.ticket++;ticketPanel();}};
+      const base=model;
+      receive({{...base,ticker:{{last:65001}}}});
+      receive({{...base,ticker:{{last:65002}}}});
+      const queued=homeFrames.length;
+      const deferred=q('.last-price').textContent==='65,000.0'&&model.ticker.last===65002;
+      homeFrames.shift()();
+      const quoteOnly={{...calls}};
+      window.__workbench.command({{action:'nav',page:'{page}'}});
+      const secondGuard={{...model,guard:['PAPER','epoch','SIM_2'],account:{{equity:200}}}};
+      receive(secondGuard);
+      const latest={{...secondGuard,ticker:{{last:65004}},account:{{equity:201}},positionsKnown:true,
+        positions:[{{id:'new-position',symbol:'BTCUSDT',qty:1}}],
+        symbols:base.symbols.map(row=>({{...row,turnover_24h:row.symbol==='SOLUSDT'?25:1}}))}};
+      receive(latest);
+      send('cancel_all');
+      return {{queued,deferred,quoteOnly,paused:$('workbenchDialog').open&&homeFrames.length===0&&
+        model===latest&&displayed().account.equity===201&&q('.last-price').textContent==='65,002.0'&&
+        !q('#positions [data-record]')&&!window.__sent.some(cmd=>cmd.action==='cancel_all')}};
+    }})())"""))
+    assert result == {
+        'queued': 1, 'deferred': True, 'paused': True,
+        'quoteOnly': {'market': 1, 'tables': 0, 'sort': 0, 'account': 0, 'ticket': 0},
+    }
+    js("$('workbenchDismiss').click()")
+    wait_for_js(js, "homeFrames.length===1")
+    resumed = json.loads(js("""JSON.stringify((()=>{
+      homeFrames.shift()();
+      return {calls:homeCalls,price:q('.last-price').textContent,nextFrame:homeFrames.length,
+        position:q('#positions [data-record]')?.dataset.record,
+        firstSymbol:q('#symbolList [data-symbol]')?.dataset.symbol};
+    })())"""))
+    assert resumed == {
+        'calls': {'market': 2, 'tables': 1, 'sort': 1, 'account': 1, 'ticket': 1},
+        'price': '65,004.0', 'nextFrame': 0, 'position': 'new-position', 'firstSymbol': 'SOLUSDT',
+    }
+
+
 @pytest.mark.parametrize(('theme', 'width', 'height'), [('light', 1440, 900), ('dark', 1180, 830)])
 def test_expanding_symbol_masks_chart_and_book_until_confirmed(terminal, theme, width, height):
     app, view, _, js = terminal
@@ -293,8 +355,8 @@ def test_expanding_symbol_masks_chart_and_book_until_confirmed(terminal, theme, 
       addEventListener('unhandledrejection',event=>window.chartErrors.push(String(event.reason)));
       window.chartBars=last=>Array.from({length:3},(_,i)=>({time:1800000000+i*900,
         open:last-2,high:last+1,low:last-3,close:last,volume:i+1}));
-      receive({...window.symbolSnapshot,bars:window.chartBars(65000)});
-      renderSymbolMenu(true);""")
+      receive({...window.symbolSnapshot,bars:window.chartBars(65000)});""")
+    wait_for_js(js, "$('terminalSkeleton').hidden&&!!q('[data-symbol-kline=ETHUSDT]')&&document.documentElement.dataset.theme===symbolSnapshot.theme")
     if theme == 'light':
         assert js("""q('[data-symbol=ETHUSDT]').click();
           $('chartViewSkeleton').hidden&&state.pendingSymbol==='ETHUSDT'""")
@@ -330,9 +392,9 @@ def test_expanding_symbol_masks_chart_and_book_until_confirmed(terminal, theme, 
     }
     assert js("""receive({...window.symbolSnapshot,ticker:{last:65001}});
       !$('chartViewSkeleton').hidden""")
-    assert js("""receive({...window.symbolSnapshot,symbol:'ETHUSDT',ticker:{last:3000},
-        bars:window.chartBars(3000),asks:[{price:3001,qty:2}],bids:[{price:2999,qty:3}]});
-      $('chartViewSkeleton').hidden&&$('chartViewSkeleton').getBoundingClientRect().height===0&&
+    js("""receive({...window.symbolSnapshot,symbol:'ETHUSDT',ticker:{last:3000},
+        bars:window.chartBars(3000),asks:[{price:3001,qty:2}],bids:[{price:2999,qty:3}]});""")
+    wait_for_js(js, """$('chartViewSkeleton').hidden&&$('chartViewSkeleton').getBoundingClientRect().height===0&&
       state.pendingSymbol===null&&q('.pair-title').textContent==='ETHUSDT'&&
       q('.ohlc b').textContent.startsWith('ETHUSDT')&&!!q('#candleChart [data-chart-volume]')&&
       $('bookQtyLabel').textContent==='数量 ETH'&&
@@ -356,7 +418,8 @@ def test_expanding_symbol_masks_chart_and_book_until_confirmed(terminal, theme, 
       q('[data-symbol-kline=BTCUSDT]').click();
       state.pendingSymbolAt=performance.now()-SYMBOL_SELECTION_TIMEOUT-1;
       receive({...model});
-      $('chartViewSkeleton').hidden&&state.pendingSymbol===null""")
+      state.pendingSymbol===null""")
+    wait_for_js(js, "$('chartViewSkeleton').hidden")
     assert json.loads(js("JSON.stringify(window.chartErrors)")) == []
 
 
@@ -399,7 +462,8 @@ def test_expanded_workspace_uses_one_skeleton_for_desktop_history(terminal):
 
 
 def test_symbol_selection_highlights_immediately_until_confirmation_or_rollback(terminal):
-    _, _, _, js = terminal
+    _, view, _, js = terminal
+    view.show()
     setup_symbol_snapshots(js)
     js("""receive(window.symbolSnapshot);
       renderSymbolMenu(true);
@@ -409,7 +473,7 @@ def test_symbol_selection_highlights_immediately_until_confirmation_or_rollback(
     assert js("window.__sent.at(-1).symbol") == "ETHUSDT"
     assert js("model.symbol") == "BTCUSDT"
     assert js("ticket().symbol") == "BTCUSDT"
-    assert js("$('ticketSymbol').textContent") == "BTCUSDT"
+    wait_for_js(js, "$('ticketSymbol').textContent==='BTCUSDT'")
 
     js("""lastSymbolMenuRender=-Infinity;
       receive({...window.symbolSnapshot,ticker:{last:65001}});""")
@@ -487,3 +551,117 @@ def test_remote_symbol_subscriptions_supersede_and_roll_back(terminal):
     assert js("window.activeSymbols()") == "BTCUSDT"
     assert js("q('#toast span').textContent") == "subscription failed"
     assert js("state.pendingSymbol===null&&model.symbol==='BTCUSDT'")
+
+
+def test_chart_ma_ema_boll_toggles_and_warmup_clamping(terminal):
+    _, _, _, js = terminal
+    js("\n".join((WEB / name).read_text(encoding='utf-8') for name in ('chart_history.js', 'desktop_chart.js')))
+    assert js("""(() => {
+      const sample = Array.from({length: 420}, (_, i) => {
+        const base = 70000 + Math.sin(i / 8) * 320 + Math.cos(i / 3) * 75;
+        return {time: 1800000000 + i * 900, open: base - 10, high: base + 45, low: base - 45, close: base + 12, volume: 10 + (i % 9)};
+      });
+      window.indRequests = [];
+      DesktopChart.attach({
+        chart_history: {connect: cb => { window.indAccept = cb; }},
+        load_chart_history: raw => window.indRequests.push(JSON.parse(raw)),
+        save_chart_view: () => {}
+      });
+      receive({
+        theme:'light', symbol:'BTCUSDT', period:'15m',
+        ticker:{last:70020, open:69800, high:70500, low:69500, volume:100, turnover:7000000, funding:0},
+        asks:[{price:70021,qty:1}], bids:[{price:70019,qty:1}],
+        mini:[69900,70020], bars:sample,
+        account:{marginEnabled:true,balance:10000,available:10000,equity:10000,frozen:0,pnl:0},
+        positions:[], orders:[], fills:[], logs:[],
+        strategies:[{name:'alpha_v1',state:'running',variables:{}}],
+        marks:[{symbol:'BTCUSDT',time:sample[400].time,price:70010,buy:true,strategy:'alpha_v1',route:'PAPER'},
+               {symbol:'BTCUSDT',time:sample[405].time,price:70020,buy:false,strategy:'beta_v2',route:'PAPER'}],
+        form:{mode:'crossed',side:'long',leverage:5,closePosition:null}
+      });
+      if (!state.expanded) { $('viewToggle').click(); stopMarketViewTransition(); }
+      state.count = 144; state.end = null;
+      $('emaToggle').click();
+      $('bollToggle').click();
+      renderCandle();
+      const svg = $('candleChart');
+      const countPts = tag => {
+        const el = svg.querySelector(`[data-indicator="${tag}"]`);
+        return el ? ((el.getAttribute('d') || '').match(/[ML]/g) || []).length : 0;
+      };
+      const counts = ['ma-7','ma-25','ma-99','ema-7','ema-25','ema-99','boll-up','boll-mb','boll-dn'].map(countPts);
+      const hasFill = !!svg.querySelector('[data-indicator="boll-fill"]');
+      const legends = ['ma','ema','boll'].every(k => !!svg.querySelector(`[data-indicator-legend="${k}"]`));
+      // Zooming out while more history is available keeps >= required warmup bars to the left of start
+      const canvas = q('.chart-canvas');
+      for (let i = 0; i < 20; i++) canvas.dispatchEvent(new WheelEvent('wheel', {deltaY: 120, cancelable: true}));
+      renderCandle();
+      const startAfterZoom = Math.max(0, (state.end ?? bars.length) - state.count);
+      const ma99AfterZoom = countPts('ma-99');
+      // 1. Icon-only fullscreen button positioned at bottom-left of K-line pane inside .chart-canvas
+      const fs = $('chartFullscreen');
+      const fsOk = fs && fs.textContent.trim() === '' && !!fs.querySelector('svg') &&
+        canvas.contains(fs) && fs.getBoundingClientRect().left - canvas.getBoundingClientRect().left < 24;
+      // 2. latestBtn removed; green live-price pill becomes clickable with '>' when panned left
+      const noLatestBtn = !$('latestBtn');
+      const noJumpAtLatest = !svg.querySelector('[data-latest-jump]');
+      state.end = bars.length - 40;
+      renderCandle();
+      const jumpEl = svg.querySelector('[data-latest-jump="true"]');
+      const hasChevron = !!jumpEl?.querySelector('path');
+      jumpEl?.dispatchEvent(new MouseEvent('click', {bubbles: true}));
+      const returnedToLatest = state.end === null && !svg.querySelector('[data-latest-jump]');
+      // 3. Indicator toggles (with VOL label) live in .chart-footer; clock in .ohlc-bar; marks+scope in .chart-footer; settings in .chart-toolbar
+      const footer = q('.chart-footer');
+      const indicatorsInFooter = ['maToggle','emaToggle','bollToggle','volumeToggle'].every(id => footer.contains($(id)));
+      const volLabelOk = $('volumeToggle').textContent.trim() === 'VOL';
+      const clockInOhlc = q('.ohlc-bar').contains($('chartClock')) && $('chartClock').textContent.includes('UTC+8');
+      const marksInFooter = footer.contains(q('.trade-mark-legend')) && footer.contains($('chartScopeBtn'));
+      const settingsInToolbar = q('.chart-toolbar .chart-tools').contains($('chartIndicatorSettings'));
+      const compactSplitter = $('bottomSplitter').getBoundingClientRect().height <= 2;
+      // 3b. Clicking chartScopeBtn opens inline .scope-menu drawer directly (no secondary modal) and filters marks
+      $('chartScopeBtn').click();
+      const scopeMenu = $('chartScopeMenu');
+      const scopeOpened = !scopeMenu.hidden && $('chartScopeBtn').getAttribute('aria-expanded') === 'true' &&
+        !$('workbenchDialog')?.open;
+      scopeMenu.querySelector('[data-chart-scope="alpha_v1"]')?.click();
+      const scopeFiltered = scopeMenu.hidden && $('chartScopeLabel').textContent === 'alpha_v1' && state.markFilter === 'alpha_v1' &&
+        candleMarks.length === 1 && candleMarks[0].strategy === 'alpha_v1';
+      $('chartScopeBtn').click();
+      scopeMenu.querySelector('[data-chart-scope=""]')?.click();
+      // 4. Open indicator settings modal: all dropdowns use unified .scope-menu (no native <select>)
+      $('chartIndicatorSettings').click();
+      const dlg = $('indicatorSettingsDialog');
+      const dlgOpened = dlg.open;
+      const maRow = dlg.querySelector('[data-ind-row="ma:0"]');
+      const maPeriod = maRow.querySelector('[data-ind-field="period"]');
+      const maColor = maRow.querySelector('[data-ind-field="color"]');
+      maPeriod.value = '12'; maPeriod.dispatchEvent(new Event('input', {bubbles: true}));
+      maRow.querySelector('[data-ind-menu="width"]').click();
+      maRow.querySelector('[data-ind-opt="width"][data-ind-val="2.2"]').click();
+      maColor.value = '#ff5500'; maColor.dispatchEvent(new Event('input', {bubbles: true}));
+      const noSelectInMa = !dlg.querySelector('select');
+      dlg.querySelector('[data-ind-tab="vol"]').click();
+      const noSelectInVol = !dlg.querySelector('select');
+      dlg.querySelector('[data-vol-menu="longStyle"]').click();
+      dlg.querySelector('[data-vol-opt="longStyle"][data-ind-val="hollow"]').click();
+      dlg.querySelector('[data-vol-menu="shortStyle"]').click();
+      dlg.querySelector('[data-vol-opt="shortStyle"][data-ind-val="solid"]').click();
+      const mv0 = dlg.querySelector('[data-ind-row="vol:0"] [data-ind-field="period"]');
+      mv0.value = '8'; mv0.dispatchEvent(new Event('input', {bubbles: true}));
+      $('indicatorDialogConfirm').click();
+      const ma12El = svg.querySelector('[data-indicator="ma-12"]');
+      const customMaOk = !!ma12El && ma12El.getAttribute('stroke') === '#ff5500' && ma12El.getAttribute('stroke-width') === '2.2';
+      const volStyleOk = svg.querySelector('[data-vol-bar="long"]')?.getAttribute('data-vol-style') === 'hollow' &&
+        svg.querySelector('[data-vol-bar="short"]')?.getAttribute('data-vol-style') === 'solid' &&
+        !!svg.querySelector('[data-indicator="mavol-0"]');
+      localStorage.removeItem(INDICATOR_STORAGE_KEY);
+      return counts.every(c => c === 144) && hasFill && legends &&
+        $('emaToggle').getAttribute('aria-pressed') === 'true' &&
+        $('bollToggle').getAttribute('aria-pressed') === 'true' &&
+        startAfterZoom >= 98 && ma99AfterZoom === state.count &&
+        fsOk && noLatestBtn && noJumpAtLatest && hasChevron && returnedToLatest &&
+        indicatorsInFooter && volLabelOk && clockInOhlc && marksInFooter && settingsInToolbar &&
+        compactSplitter && scopeOpened && scopeFiltered &&
+        dlgOpened && !dlg.open && noSelectInMa && noSelectInVol && customMaOk && volStyleOk;
+    })()""")

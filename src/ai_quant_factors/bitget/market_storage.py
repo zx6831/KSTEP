@@ -231,6 +231,95 @@ def list_datasets(root=None):
     return items
 
 
+def runtime_archive_write_path(root, symbol) -> Path:
+    from .gateway import api_symbol
+
+    sym = api_symbol(symbol)
+    filename = 'public_candles.sqlite' if sym == 'BTCUSDT' else f'{sym}_candles.sqlite'
+    return Path(root) / 'archive' / filename
+
+
+def resolve_runtime_archive(root, symbol, *, data_root=None) -> Path:
+    from .gateway import api_symbol
+
+    sym = api_symbol(symbol)
+    preferred = runtime_archive_write_path(root, sym)
+    for path in (preferred, preferred.parent / f'public_candles_{sym.lower()}.sqlite',
+                 archive_path(sym, data_root)):
+        if path.is_file():
+            return path
+    synced = local_sync_archive(sym)
+    return synced if synced.is_file() else preferred
+
+
+def _clean_symbols(values):
+    from .gateway import api_symbol
+
+    symbols = set()
+    for value in values:
+        if isinstance(value, dict):
+            value = value.get('symbol')
+        try:
+            symbol = api_symbol(str(value or '').strip().upper().removesuffix('.GLOBAL'))
+        except ValueError:
+            continue
+        if _SYMBOL_RE.fullmatch(symbol):
+            symbols.add(symbol)
+    return sorted(symbols, key=lambda sym: _symbol_sort_key({'symbol': sym}))
+
+
+def _research_symbols(research_root):
+    return (path.name for path in (Path(research_root) / 'symbols').glob('*')
+            if path.is_dir() and any((path / name).is_file()
+                                     for name in ('history.sqlite', 'manual-history.sqlite')))
+
+
+def discover_all_symbols(*, data_root=None, research_root=None, extra_symbols=()) -> list[str]:
+    symbols = [*extra_symbols, *(row['symbol'] for row in list_datasets(data_root))]
+    if research_root is not None:
+        symbols.extend(_research_symbols(research_root))
+    symbols.extend(path.parent.name for path in
+                   (local_sync_root() / CATEGORY).glob('*/candles.sqlite') if path.is_file())
+    return _clean_symbols(symbols)
+
+
+def list_runtime_archives(root, *, data_root=None) -> dict[str, str]:
+    symbols = []
+    for path in (Path(root) / 'archive').glob('*.sqlite'):
+        if not path.is_file():
+            continue
+        if path.name == 'public_candles.sqlite':
+            symbols.append('BTCUSDT')
+        elif path.stem.startswith('public_candles_'):
+            symbols.append(path.stem.removeprefix('public_candles_'))
+        elif path.stem.endswith('_candles'):
+            symbols.append(path.stem.removesuffix('_candles'))
+    entries = {row['symbol']: row['path'] for row in list_datasets(data_root)}
+    archives = {}
+    base = archive_path('BTCUSDT', data_root).parents[2]
+    for sym in _clean_symbols([*symbols, *entries]):
+        path = resolve_runtime_archive(root, sym, data_root=data_root)
+        if not path.is_file() and sym in entries:
+            registered = (base / entries[sym]).resolve()
+            if registered.is_relative_to(base) and registered.suffix == '.sqlite' and registered.is_file():
+                path = registered
+        if path.is_file():
+            archives[sym] = str(path)
+    return archives
+
+
+def unregister_dataset(symbol, root=None):
+    from .gateway import api_symbol
+
+    sym = api_symbol(symbol)
+    catalog = data_root(root) / 'catalog.sqlite'
+    if not catalog.is_file():
+        return
+    with closing(sqlite3.connect(catalog.as_uri() + '?mode=rw', uri=True, timeout=10)) as db, db:
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='datasets'").fetchone():
+            db.execute('DELETE FROM datasets WHERE symbol = ?', (sym,))
+
+
 def _digest(db):
     digest=hashlib.sha256();count=0;first=last=None
     for row in db.execute('SELECT timestamp_ms,open,high,low,close,base_volume,quote_turnover FROM candles ORDER BY timestamp_ms'):

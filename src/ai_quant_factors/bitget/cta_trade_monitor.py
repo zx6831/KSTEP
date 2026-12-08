@@ -8,11 +8,12 @@ import time
 
 from vnpy.trader.ui import QtCore, QtGui, QtWidgets
 
-from .cta_components import EmptyStateWidget
-from .cta_presentation import cta_icon, cta_tokens
+from .cta_components import EmptyStateWidget, format_price
+from .cta_presentation import cta_icon, cta_numeric_font, cta_tokens
 from .cta_trade_history import TradeRow, finite, real_strategy_history, strategy_history, symbol_name
 from .position_data import real_position_rows
 from .secondary_theme import identify, numeric_item
+from .strategy_catalog import normalized_strategy_symbol
 
 
 def money(value):
@@ -156,11 +157,11 @@ class CtaTradeHistoryWidget(QtWidgets.QWidget):
 
         # Table vs Empty State Stack
         self.content_stack = QtWidgets.QStackedWidget()
-        self.table = identify(QtWidgets.QTableWidget(0, 12), 'ctaFills', '开平仓成交')
+        self.table = identify(QtWidgets.QTableWidget(0, 13), 'ctaFills', '开平仓成交')
         self.table.setHorizontalHeaderLabels([
             '成交时间（北京时间）', '开平', '方向', '成交价', '成交量',
             '已平', '未平', '已实现净盈亏', '浮动盈亏',
-            '本笔手续费 (USDT)', '状态', '成交编号',
+            '本笔手续费 (USDT)', '状态', '成交编号', '合约',
         ])
         if self.real:
             self.table.horizontalHeaderItem(0).setText('确认时间（北京时间）')
@@ -181,7 +182,8 @@ class CtaTradeHistoryWidget(QtWidgets.QWidget):
         self.table.verticalHeader().setDefaultSectionSize(40)
         self.table.setShowGrid(False)
         self.table.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.Stretch)
-        for column in (0, 1, 2):
+        self.table.horizontalHeader().moveSection(12, 1)
+        for column in (0, 1, 2, 12):
             self.table.horizontalHeader().setSectionResizeMode(column, QtWidgets.QHeaderView.ResizeMode.ResizeToContents)
         self.table.horizontalHeader().setStretchLastSection(True)
         for column in (9, 11):
@@ -345,9 +347,18 @@ class CtaTradeHistoryWidget(QtWidgets.QWidget):
                     if sym and last and last > 0:
                         marks.setdefault(sym, last)
                 return marks
-            if not snapshot.get('market_fresh') or time.time() - snapshot.get('generated_at', 0) > 10:
+            if time.time() - snapshot.get('generated_at', 0) > 10:
                 return {}
-            return {snapshot.get('symbol', 'BTCUSDT'): snapshot.get('ticker', {}).get('last')}
+            marks = {
+                symbol: last for raw, ticker in (snapshot.get('tickers') or {}).items()
+                if (symbol := normalized_strategy_symbol(raw)) and ticker.get('fresh', True)
+                and (last := finite(ticker.get('last'))) is not None and last > 0
+            }
+            symbol = normalized_strategy_symbol(snapshot.get('symbol'))
+            last = finite((snapshot.get('ticker') or {}).get('last'))
+            if snapshot.get('market_fresh') and symbol and last is not None and last > 0:
+                marks.setdefault(symbol, last)
+            return marks
         if self.real:
             return {}
         getter = getattr(self.main, 'get_tick', None)
@@ -464,7 +475,7 @@ class CtaTradeHistoryWidget(QtWidgets.QWidget):
             self.table.setRowCount(len(fills))
             self.fill_order = fill_order
 
-        mono = QtGui.QFont("Consolas", 10)
+        mono = cta_numeric_font(10)
         bold = QtGui.QFont("Microsoft YaHei UI", 9)
         bold.setWeight(QtGui.QFont.Weight.DemiBold)
 
@@ -488,7 +499,7 @@ class CtaTradeHistoryWidget(QtWidgets.QWidget):
                 f'{arrow}  {stamp}',
                 '平仓' if row.close else '开仓',
                 '买入' if buy else '卖出',
-                '—' if row.price is None else f'{row.price:,.4f}'.rstrip('0').rstrip('.'),
+                format_price(row.price),
                 f'{row.quantity:g}',
                 '—' if row.close else f'{closed_qty:g}',
                 '—' if row.close else f'{row.remaining:g}',
@@ -497,6 +508,7 @@ class CtaTradeHistoryWidget(QtWidgets.QWidget):
                 '—' if row.fee is None else f'{row.fee:.6f}',
                 row.status,
                 row.identity,
+                symbol_name(row.symbol),
             ]
             for column, value in enumerate(values):
                 item = self.table.item(index, column)
@@ -515,6 +527,8 @@ class CtaTradeHistoryWidget(QtWidgets.QWidget):
                         f"{row.symbol} · {'多仓' if row.side == 'long' else '空仓'} · "
                         f"{'全仓' if row.mode == 'crossed' else '逐仓'}"
                     )
+                if column in {4, 5, 6}:
+                    item.setToolTip(symbol_name(row.symbol).removesuffix('USDT'))
                 if column in {7, 8}:
                     item.setToolTip(f'{self.table.horizontalHeaderItem(column).text()}（USDT）')
                     amount = row.realized if column == 7 else row.floating

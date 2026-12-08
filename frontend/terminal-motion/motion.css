@@ -46,6 +46,7 @@ html .motion-round:active,html .theme-toggle:active,html .motion-round[data-poin
 html .workbench-dialog,html[data-input] .workbench-dialog[open],dialog.remote-dialog,#remoteManager { border-radius:22px;transition:none; }
 :is(.workbench-dialog,#remoteManager)::backdrop { background:#03080765;backdrop-filter:none;animation:none; }
 html .toast { left:50%;right:auto;bottom:22px;transform:none;translate:-50% 0;max-width:min(420px,calc(100vw - 32px));border-radius:16px;box-shadow:var(--motion-shadow);z-index:10020; }
+html .toast:empty { display:none!important; }
 #modeMenu,.month-menu,[data-motion-menu] { transform-origin:top left; }
 .chart-tooltip { transition:left .45s var(--motion-out),top .45s var(--motion-out); }
 [data-motion-bar] { transform-box:fill-box;transform-origin:center bottom; }

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation, ROUND_CEILING
 
 from vnpy.event import Event, EventEngine
 from vnpy.trader.engine import MainEngine
@@ -12,8 +13,8 @@ from vnpy_ctastrategy.ui.widget import StopOrderMonitor
 
 from .appearance import colors
 from .branding import window_title
-from .gateway import api_symbol, native_symbol
-from .market_storage import available_symbols
+from .gateway import native_symbol
+from .market_storage import discover_all_symbols
 from .cta_components import (
     AlertBanner,
     EmptyStateWidget,
@@ -133,6 +134,7 @@ def _format_sidebar_position(pos) -> tuple[str, str]:
 from .strategy_catalog import (  # noqa: E402
     PARAMETER_HELP as PARAMETER_HELP,
     STRATEGY_TEMPLATE_HELP as STRATEGY_TEMPLATE_HELP,
+    normalized_strategy_symbol,
     parameter_help,
     strategy_template_help,
 )
@@ -142,14 +144,29 @@ class DescriptiveSettingEditor(QtWidgets.QDialog):
     """Theme-aware parameter editor grouping instance identity and strategy settings."""
 
     def __init__(
-        self, parameters: dict, strategy_name: str = "", class_name: str = ""
+        self, parameters: dict, strategy_name: str = "", class_name: str = "", *,
+        main_engine=None, cta_engine=None, initial_symbol="", favorite_symbols=(),
     ) -> None:
         super().__init__()
         self.strategy_name = strategy_name
+        session = getattr(cta_engine, "session", None) or getattr(main_engine, "session", None)
+        self._snapshot = getattr(session, "snapshot", {}) or {}
+        self._main_engine = main_engine
+        self._initial_symbol = _safe_sym_label(initial_symbol or self._snapshot.get("symbol"))
+        self._favorite_symbols = favorite_symbols
+        self._edited_order_fields = set()
         self.class_name = class_name
         self.edits: dict[str, tuple[QtWidgets.QWidget, type]] = {}
         self._field_panels: list[tuple[QtWidgets.QFrame, str]] = []
         self._build_ui(parameters)
+        if "vt_symbol" in self.edits:
+            symbol_edit = self.edits["vt_symbol"][0]
+            for name in ("fixed_size", "quantity_step"):
+                if name in self.edits:
+                    self.edits[name][0].textEdited.connect(
+                        lambda _, field=name: self._edited_order_fields.add(field))
+            symbol_edit.currentTextChanged.connect(self._suggest_order_fields)
+            self._suggest_order_fields(symbol_edit.currentText())
 
     def _build_ui(self, parameters: dict) -> None:
         adding = bool(self.class_name)
@@ -277,18 +294,13 @@ class DescriptiveSettingEditor(QtWidgets.QDialog):
             edit.addItem("否", False)
             edit.addItem("是", True)
             edit.setCurrentIndex(1 if value else 0)
-        elif name == "vt_symbol":
+        elif name in {"vt_symbol", "symbol"}:
             edit = QtWidgets.QComboBox()
             edit.setEditable(True)
-            symbols = available_symbols(allow_fallback_scan=False) or ["BTCUSDT"]
-            options = [f"{native_symbol(sym)}.GLOBAL" for sym in symbols]
-            current = str(value).strip()
-            if current and current not in options:
-                options.append(current)
+            current = _safe_sym_label(value)
+            options = list(dict.fromkeys(filter(None, (current, *self._symbol_options()))))
             edit.addItems(options)
-            edit.setCurrentText(current or options[0])
-            if edit.lineEdit() is not None:
-                edit.lineEdit().setPlaceholderText("BITGET_USDT-FUTURES_BTCUSDT.GLOBAL")
+            edit.lineEdit().setPlaceholderText("例如 ETHUSDT")
         else:
             edit = QtWidgets.QLineEdit(str(value))
             if name == "strategy_name":
@@ -303,6 +315,46 @@ class DescriptiveSettingEditor(QtWidgets.QDialog):
         self.edits[name] = (edit, value_type)
         haystack = f"{title} {name} {description}".casefold()
         return panel, haystack
+
+    def _symbol_options(self):
+        sources = self._snapshot.get("symbols") or []
+        server_symbols = [row.get("symbol") if isinstance(row, dict) else row for row in sources]
+        contracts = getattr(self._main_engine, "get_all_contracts", lambda: ())()
+        contract_symbols = [getattr(contract, "vt_symbol", getattr(contract, "symbol", "")) for contract in contracts]
+        available = [self._initial_symbol, *self._favorite_symbols, *server_symbols,
+                     *contract_symbols, *discover_all_symbols()]
+        return list(dict.fromkeys(filter(None, map(_safe_sym_label, available)))) or ["BTCUSDT"]
+
+    def _suggest_order_fields(self, value):
+        if all(name not in self.edits or name in self._edited_order_fields
+               for name in ("fixed_size", "quantity_step")):
+            return
+        symbol = _safe_sym_label(value)
+        if not symbol:
+            return
+        specs = self._snapshot.get("instrument_specs") or {}
+        if symbol not in specs:
+            gateway = getattr(self._main_engine, "get_gateway", lambda _: None)("BITGET")
+            specs = getattr(gateway, "instrument_specs", {}) or {}
+        spec = specs.get(symbol) or {}
+        contract = getattr(self._main_engine, "get_contract", lambda _: None)(f"{native_symbol(symbol)}.GLOBAL")
+        tick = (self._snapshot.get("tickers") or {}).get(symbol) or {}
+        if not tick and _safe_sym_label(self._snapshot.get("symbol")) == symbol:
+            tick = self._snapshot.get("ticker") or {}
+        try:
+            minimum = Decimal(str(spec.get("minOrderQty") or getattr(contract, "min_volume", 0)))
+            step = Decimal(str(spec.get("quantityMultiplier") or minimum))
+            notional = Decimal(str(spec.get("minOrderAmount") or 0))
+            price = Decimal(str(tick.get("last") or 0))
+            if step <= 0 or not all(v.is_finite() for v in (minimum, step, notional, price)):
+                return
+            minimum = max(minimum, notional / price if price > 0 else 0)
+            quantity = max(1, (minimum / step).to_integral_value(rounding=ROUND_CEILING)) * step
+        except (InvalidOperation, ValueError, TypeError):
+            return
+        for name, suggestion in (("fixed_size", quantity), ("quantity_step", step)):
+            if name in self.edits and name not in self._edited_order_fields:
+                self.edits[name][0].setText(format(suggestion.normalize(), "f"))
 
     def _filter_fields(self, text: str) -> None:
         query = text.strip().casefold()
@@ -331,11 +383,10 @@ class DescriptiveSettingEditor(QtWidgets.QDialog):
                 value = bool(edit.currentData())
             elif isinstance(edit, QtWidgets.QComboBox):
                 text = edit.currentText().strip()
-                try:
-                    value = value_type(text)
-                except (TypeError, ValueError) as exc:
-                    title, _ = parameter_help(name, "")
-                    raise ValueError(f"“{title}”的输入格式不正确：{text!r}") from exc
+                symbol = _safe_sym_label(text)
+                if not symbol:
+                    raise ValueError(f"交易合约无效：{text!r}")
+                value = f"{native_symbol(symbol)}.GLOBAL" if name == "vt_symbol" else symbol
             else:
                 text = edit.text().strip()
                 try:
@@ -348,15 +399,30 @@ class DescriptiveSettingEditor(QtWidgets.QDialog):
 
 
 def _safe_sym_label(value: str) -> str:
-    text = str(value or "").strip()
-    if not text:
-        return "BTCUSDT"
-    if "." in text and not text.endswith(".GLOBAL"):
-        return "BTCUSDT"
-    try:
-        return api_symbol(text.removesuffix(".GLOBAL"))
-    except ValueError:
-        return "BTCUSDT"
+    return normalized_strategy_symbol(value)
+
+
+def _base_coin(vt_symbol: str) -> str:
+    return _safe_sym_label(vt_symbol).removesuffix("USDT")
+
+
+def _position_text(value, unit):
+    return f"{value:g} {unit}".strip() if isinstance(value, (float, int)) else "—"
+
+
+class ScopedStopOrderMonitor(StopOrderMonitor):
+    def __init__(self, main_engine, event_engine):
+        self.strategy = ""
+        super().__init__(main_engine, event_engine)
+
+    def set_strategy(self, strategy):
+        self.strategy = strategy
+        for row in range(self.rowCount()):
+            self.setRowHidden(row, bool(strategy and self.item(row, 11).text() != strategy))
+
+    def process_event(self, event):
+        super().process_event(event)
+        self.set_strategy(self.strategy)
 
 
 class StrategyTemplateDialog(QtWidgets.QDialog):
@@ -367,8 +433,14 @@ class StrategyTemplateDialog(QtWidgets.QDialog):
         self.setWindowTitle("新建策略实例")
         self.setModal(True)
         self.resize(660, 520)
-        self.existing = existing or {}
+        existing = existing or {}
         self.existing_symbols = symbols or {}
+        entries = []
+        for class_name in class_names:
+            linked = existing.get(class_name)
+            names = [linked] if isinstance(linked, str) else linked or [None]
+            entries.extend((class_name, name) for name in names)
+        self.existing = bool(existing)
         self._syncing = False
         self.setStyleSheet(cta_dialog_stylesheet())
 
@@ -389,12 +461,12 @@ class StrategyTemplateDialog(QtWidgets.QDialog):
 
         # Keep class_combo synchronized (used by tests & keyboard fallback)
         self.class_combo = QtWidgets.QComboBox()
-        for class_name in class_names:
+        for class_name, linked in entries:
             tpl_title, _ = strategy_template_help(class_name)
-            if class_name in self.existing:
-                sym = _safe_sym_label(self.existing_symbols.get(class_name, ""))
-                tpl_title = f"实盘 · {self.existing[class_name]} {sym}"
+            if linked:
+                tpl_title = self._instance_title(class_name, linked)
             self.class_combo.addItem(f"{tpl_title}  ·  {class_name}", class_name)
+            self.class_combo.setItemData(self.class_combo.count() - 1, linked, QtCore.Qt.ItemDataRole.UserRole + 1)
         self.class_combo.currentIndexChanged.connect(self._on_combo_changed)
         self.class_combo.hide()
         layout.addWidget(self.class_combo)
@@ -413,14 +485,12 @@ class StrategyTemplateDialog(QtWidgets.QDialog):
         # Visual template list
         self.template_list = QtWidgets.QListWidget()
         self.template_list.setSpacing(2)
-        for idx, class_name in enumerate(class_names):
+        for idx, (class_name, linked) in enumerate(entries):
             tpl_title, desc = strategy_template_help(class_name)
-            linked = self.existing.get(class_name)
-            sym = _safe_sym_label(self.existing_symbols.get(class_name, ""))
-            display = f"实盘 · {linked} {sym}  ·  {class_name}" if linked else f"{tpl_title}  ·  {class_name}"
+            display = self.class_combo.itemText(idx)
             item = QtWidgets.QListWidgetItem(display)
             item.setData(QtCore.Qt.ItemDataRole.UserRole, idx)
-            item.setData(QtCore.Qt.ItemDataRole.UserRole + 1, f"{tpl_title} {class_name} {desc}".casefold())
+            item.setData(QtCore.Qt.ItemDataRole.UserRole + 1, f"{display} {tpl_title} {desc}".casefold())
             item.setToolTip(desc)
             self.template_list.addItem(item)
         self.template_list.currentRowChanged.connect(self._on_list_changed)
@@ -506,12 +576,11 @@ class StrategyTemplateDialog(QtWidgets.QDialog):
 
     def _update_template_help(self, index: int | None = None) -> None:
         template = self.selected_class_name()
-        linked = self.existing.get(template)
+        linked = self.selected_instance_name()
         tpl_title, description = strategy_template_help(template)
         if linked:
             description = "该模板已绑定当前账户的实盘实例。打开实例后可启动、停止和查看触发进度。"
-        sym = _safe_sym_label(self.existing_symbols.get(template, ""))
-        self._selected_title.setText(f"实盘 · {linked} {sym}" if linked else tpl_title)
+        self._selected_title.setText(self._instance_title(template, linked) if linked else tpl_title)
         self._selected_code.setText(template)
         self._linked_badge.setVisible(bool(linked))
         self.explanation.setText(
@@ -522,6 +591,13 @@ class StrategyTemplateDialog(QtWidgets.QDialog):
         self.next_button.setText("打开实例" if linked else "下一步")
         self.hint.setVisible(not linked)
         self.template_help.setText(description)
+
+    def _instance_title(self, class_name, name):
+        symbol = _safe_sym_label(self.existing_symbols.get(name, self.existing_symbols.get(class_name)))
+        return f"实盘 · {name} {symbol}".rstrip()
+
+    def selected_instance_name(self):
+        return self.class_combo.currentData(QtCore.Qt.ItemDataRole.UserRole + 1)
 
     def selected_class_name(self) -> str:
         return self.class_combo.currentData() or ""
@@ -542,6 +618,8 @@ class BitgetCtaManager(QtWidgets.QWidget):
         self.parameter_monitors: dict[str, StrategyParamView] = {}
         self.variable_monitors: dict[str, StrategyVariableView] = {}
         self._sidebar_filter = "all"
+        self._initial_symbol = ""
+        self._favorite_symbols = []
         self._metric_cards: list[MetricCard] = []
         self._last_pnl_values: tuple = (None, None, None)
         self._build_ui()
@@ -555,9 +633,10 @@ class BitgetCtaManager(QtWidgets.QWidget):
         self.route_timer.start()
 
         theme = getattr(QtWidgets.QApplication.instance(), "terminal_theme", None)
+        self._theme = theme
         if theme:
             theme.changed.connect(self._on_theme_changed)
-            self.destroyed.connect(lambda: theme.changed.disconnect(self._on_theme_changed))
+            self.destroyed.connect(self._disconnect_theme)
         self._on_theme_changed()
 
     def _build_ui(self) -> None:
@@ -576,15 +655,21 @@ class BitgetCtaManager(QtWidgets.QWidget):
         self.route_badge = navigation.context_label
         self.paper_account_combo = None
 
+        canvas = identify(QtWidgets.QWidget(), "ctaCanvas")
+        workspace = QtWidgets.QVBoxLayout(canvas)
+        workspace.setContentsMargins(28, 24, 28, 24)
+        workspace.setSpacing(0)
+        root.addWidget(canvas, 1)
+
         splitter = QtWidgets.QSplitter(QtCore.Qt.Orientation.Horizontal)
-        splitter.setHandleWidth(1)
+        splitter.setHandleWidth(16)
         splitter.setChildrenCollapsible(False)
         splitter.addWidget(self._build_strategy_sidebar())
         splitter.addWidget(self._build_detail_panel())
         splitter.setStretchFactor(0, 0)
         splitter.setStretchFactor(1, 1)
-        splitter.setSizes([284, 1096])
-        root.addWidget(splitter, 1)
+        splitter.setSizes([336, 972])
+        workspace.addWidget(splitter)
 
     def _panel(self) -> QtWidgets.QFrame:
         panel = QtWidgets.QFrame()
@@ -640,8 +725,8 @@ class BitgetCtaManager(QtWidgets.QWidget):
         # Compact 3-way status filter strip
         filter_strip = identify(QtWidgets.QFrame(), "ctaFilterStrip")
         filter_row = QtWidgets.QHBoxLayout(filter_strip)
-        filter_row.setContentsMargins(2, 2, 2, 2)
-        filter_row.setSpacing(2)
+        filter_row.setContentsMargins(3, 3, 3, 3)
+        filter_row.setSpacing(4)
         self._sidebar_filter_group = QtWidgets.QButtonGroup(self)
         self._sidebar_filter_group.setExclusive(True)
         for key, label in (("all", "全部"), ("running", "运行中"), ("idle", "未运行")):
@@ -655,6 +740,10 @@ class BitgetCtaManager(QtWidgets.QWidget):
             self._sidebar_filter_group.addButton(btn)
             filter_row.addWidget(btn, 1)
         layout.addWidget(filter_strip)
+        self.symbol_filter = identify(QtWidgets.QComboBox(), "ctaSymbolFilter", "按合约筛选策略")
+        self.symbol_filter.addItem("全部合约", "")
+        self.symbol_filter.currentIndexChanged.connect(self._apply_symbol_filter)
+        layout.addWidget(self.symbol_filter)
 
         # Strategy list with custom 2-row operational cards
         self.strategy_tree = identify(QtWidgets.QTreeWidget(), "ctaStrategies", "策略实例")
@@ -714,7 +803,7 @@ class BitgetCtaManager(QtWidgets.QWidget):
         panel = self._panel()
         panel.setObjectName("ctaDetailPanel")
         layout = QtWidgets.QVBoxLayout(panel)
-        layout.setContentsMargins(28, 24, 28, 24)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(16)
 
         # Clean empty state when no strategy is selected
@@ -735,7 +824,7 @@ class BitgetCtaManager(QtWidgets.QWidget):
         # 1. Command Header Bar (equal left/right edges with KPI strip & tabs)
         cmd_bar = identify(QtWidgets.QFrame(), "ctaCommandBar")
         cmd_layout = QtWidgets.QHBoxLayout(cmd_bar)
-        cmd_layout.setContentsMargins(4, 2, 0, 4)
+        cmd_layout.setContentsMargins(0, 0, 0, 0)
         cmd_layout.setSpacing(16)
 
         id_col = QtWidgets.QVBoxLayout()
@@ -847,7 +936,8 @@ class BitgetCtaManager(QtWidgets.QWidget):
         # 4. Main Tabbed Card
         main_card = identify(QtWidgets.QFrame(), "ctaMainCard")
         main_card_layout = QtWidgets.QVBoxLayout(main_card)
-        main_card_layout.setContentsMargins(0, 0, 0, 0)
+        # Keep opaque tab viewports inside the card's rounded lower corners.
+        main_card_layout.setContentsMargins(1, 1, 1, 10)
         main_card_layout.setSpacing(0)
 
         self.tabs = identify(QtWidgets.QTabWidget(), "ctaTabs")
@@ -913,7 +1003,11 @@ class BitgetCtaManager(QtWidgets.QWidget):
             banner_row.addWidget(self.stop_order_source, 1)
             stop_layout.addWidget(banner)
 
-        self.stop_order_monitor = StopOrderMonitor(self.main_engine, self.event_engine)
+        self._stop_scope = QtWidgets.QCheckBox("仅当前策略")
+        self._stop_scope.setChecked(True)
+        self._stop_scope.toggled.connect(self._apply_stop_scope)
+        stop_layout.addWidget(self._stop_scope)
+        self.stop_order_monitor = ScopedStopOrderMonitor(self.main_engine, self.event_engine)
         self.stop_order_monitor.setHorizontalHeaderLabels([
             "条件单编号", "触发后委托编号", "合约", "买卖方向", "开平", "触发价", "数量",
             "状态", "创建时间", "锁仓", "净仓", "策略名称",
@@ -1036,7 +1130,36 @@ class BitgetCtaManager(QtWidgets.QWidget):
 
     def _apply_log_filter(self, *_):
         strategy = self.current_strategy_name() if self._log_cur_btn.isChecked() else ""
-        self.log_monitor.set_view_filter(self.log_search.text(), strategy or "")
+        self.log_monitor.set_view_filter(self.log_search.text(), strategy or "", self.symbol_filter.currentData() or "")
+
+    def _apply_symbol_filter(self, *_):
+        self._filter_strategies(self.search_edit.text())
+        self._apply_log_filter()
+
+    def _apply_stop_scope(self, *_):
+        name = self.current_strategy_name() if self._stop_scope.isChecked() else ""
+        self.stop_order_monitor.set_strategy(name or "")
+
+    def _refresh_symbol_filter(self):
+        selected = self.symbol_filter.currentData()
+        symbols = sorted(set(filter(None, (_safe_sym_label(row.get("vt_symbol"))
+                                            for row in self.strategy_data.values()))))
+        if symbols != [self.symbol_filter.itemData(i) for i in range(1, self.symbol_filter.count())]:
+            with QtCore.QSignalBlocker(self.symbol_filter):
+                self.symbol_filter.clear()
+                self.symbol_filter.addItem("全部合约", "")
+                for symbol in symbols:
+                    self.symbol_filter.addItem(symbol, symbol)
+                self.symbol_filter.setCurrentIndex(max(0, self.symbol_filter.findData(selected)))
+
+    def set_initial_symbol(self, symbol):
+        self._initial_symbol = _safe_sym_label(symbol)
+
+    def sync_homepage_symbol(self, symbol):
+        self.set_initial_symbol(symbol)
+
+    def set_favorite_symbols(self, symbols):
+        self._favorite_symbols = list(dict.fromkeys(filter(None, map(_safe_sym_label, symbols or ()))))
 
     def _update_log_count(self, visible: int, total: int) -> None:
         if total == 0:
@@ -1066,10 +1189,11 @@ class BitgetCtaManager(QtWidgets.QWidget):
             self._remove_strategy_row(name)
             return
         self.strategy_data[name] = data
+        self._refresh_symbol_filter()
         item = self._find_item(name)
         variables = data.get("variables", {})
         state = strategy_state(variables)
-        contract = data.get("vt_symbol", "—").removeprefix("BITGET_USDT-FUTURES_").removesuffix(".GLOBAL")
+        contract = _safe_sym_label(data.get("vt_symbol"))
         pos = data.get("display_pos", variables.get("pos"))
         pos_text, pos_tone = _format_sidebar_position(pos)
 
@@ -1104,10 +1228,8 @@ class BitgetCtaManager(QtWidgets.QWidget):
         current = self.current_strategy_name()
         if current == name:
             self._render_selected(data)
-        elif not current:
-            self.strategy_tree.setCurrentItem(item)
         self._update_summary()
-        self._filter_strategies(self.search_edit.text())
+        self._apply_symbol_filter()
 
     def _find_item(self, name: str):
         for index in range(self.strategy_tree.topLevelItemCount()):
@@ -1128,6 +1250,9 @@ class BitgetCtaManager(QtWidgets.QWidget):
     def _select_strategy(self, item, previous=None) -> None:
         if item is None:
             self.trigger_monitor.set_strategy("", "", None)
+            self.trade_history.set_strategy('')
+            self._apply_log_filter()
+            self._apply_stop_scope()
             self.detail_widget.hide()
             self.empty_label.show()
             return
@@ -1136,6 +1261,7 @@ class BitgetCtaManager(QtWidgets.QWidget):
         if data:
             self._render_selected(data)
         self._apply_log_filter()
+        self._apply_stop_scope()
 
     def _render_selected(self, data: dict) -> None:
         self.empty_label.hide()
@@ -1146,14 +1272,13 @@ class BitgetCtaManager(QtWidgets.QWidget):
             pnl = data.get('position_pnl') or {}
             self._render_pnl(pnl.get('realized'), pnl.get('floating'), pnl.get('total'))
         variables = data.get("variables", {})
-        self.trigger_monitor.set_strategy(name, data.get("class_name"), variables.get("runtime_state"))
+        vt_symbol = data.get("vt_symbol")
+        self.trigger_monitor.set_strategy(name, data.get("class_name"), variables.get("runtime_state"), vt_symbol)
         state = strategy_state(variables)
         _, state_tone = _state_semantics(state)
 
         self.name_label.setText(name)
-        contract = data.get("vt_symbol", "—").removeprefix("BITGET_USDT-FUTURES_")
-        short_contract = contract.removesuffix(".GLOBAL")
-        self.meta_label.setText(short_contract)
+        self.meta_label.setText(_safe_sym_label(vt_symbol) or "—")
         self.meta_label.setToolTip(
             f"{data.get('vt_symbol', '—')}\n{data.get('class_name', '—')} · 作者 {data.get('author', '—')}"
         )
@@ -1192,26 +1317,21 @@ class BitgetCtaManager(QtWidgets.QWidget):
             self.alert_banner.set_alert(None)
 
         pos = data.get("display_pos", variables.get("pos"))
-        value = f"{pos:g} BTC" if isinstance(pos, (float, int)) else "—"
-        self.position_label.setText(value)
+        unit = _base_coin(vt_symbol)
+        self.position_label.setText(_position_text(pos, unit))
+        target = variables.get("target_pos", variables.get("target_qty"))
         if not isinstance(pos, (float, int)):
-            self.position_card.set_tone("muted")
-            self.position_card.set_subtitle("持仓待同步")
+            tone, subtitle = "muted", "持仓待同步"
         elif abs(pos) <= 1e-12:
-            self.position_card.set_tone("neutral")
-            target = variables.get("target_pos")
-            sub = f"当前空仓 · 目标 {target:g} BTC" if isinstance(target, (int, float)) else "当前空仓"
-            self.position_card.set_subtitle(sub)
+            tone, subtitle = "neutral", "当前空仓"
         elif pos > 0:
-            self.position_card.set_tone("up")
-            target = variables.get("target_pos")
-            sub = f"多头持仓 · 目标 {target:g} BTC" if isinstance(target, (int, float)) else "多头持仓"
-            self.position_card.set_subtitle(sub)
+            tone, subtitle = "up", "多头持仓"
         else:
-            self.position_card.set_tone("down")
-            target = variables.get("target_pos")
-            sub = f"空头持仓 · 目标 {target:g} BTC" if isinstance(target, (int, float)) else "空头持仓"
-            self.position_card.set_subtitle(sub)
+            tone, subtitle = "down", "空头持仓"
+        if isinstance(pos, (float, int)) and isinstance(target, (float, int)):
+            subtitle += f" · 目标 {_position_text(target, unit)}"
+        self.position_card.set_tone(tone)
+        self.position_card.set_subtitle(subtitle)
 
         self.init_button.setEnabled(not inited)
         self.start_button.setEnabled(inited and not trading and not recovery)
@@ -1249,19 +1369,21 @@ class BitgetCtaManager(QtWidgets.QWidget):
                 permission = "暂停开仓"
             else:
                 permission = "允许下单"
+        unit = _base_coin(data.get("vt_symbol"))
+        target = variables.get("target_pos", variables.get("target_qty"))
         rows = [
             ("托管状态", state.text if management else
              "托管运行" if variables.get("trading") else state.text),
             ("下单权限", permission if state.text != "托管中，下单闭锁" else "闭锁"),
             ("下单账户", route),
-            ("当前持仓", str(position) if (position := data.get("display_pos", variables.get("pos"))) is not None else "—"),
+            ("当前持仓", _position_text(data.get("display_pos", variables.get("pos")), unit)),
+            ("目标持仓", _position_text(target, unit)),
             ("状态说明", state.detail),
         ]
         diagnostics = (
             ("运行健康", "health_status"),
             ("适配器诊断", "adapter_status"),
             ("最近决策", "last_reason"),
-            ("目标持仓 (BTC)", "target_pos"),
             ("最近动作", "last_action"),
             ("历史K线数量", "historical_bar_count"),
             ("历史预热就绪", "history_ready"),
@@ -1367,6 +1489,8 @@ class BitgetCtaManager(QtWidgets.QWidget):
     def _filter_strategies(self, text: str) -> None:
         query = text.strip().casefold()
         mode = self._sidebar_filter
+        symbol = self.symbol_filter.currentData()
+        first_visible = None
         for index in range(self.strategy_tree.topLevelItemCount()):
             item = self.strategy_tree.topLevelItem(index)
             name = item.data(0, QtCore.Qt.ItemDataRole.UserRole)
@@ -1380,7 +1504,13 @@ class BitgetCtaManager(QtWidgets.QWidget):
             )
             haystack = " ".join((name, str(data.get("vt_symbol", "")), str(data.get("class_name", "")))).casefold()
             matches_query = not query or query in haystack
-            item.setHidden(not (matches_mode and matches_query))
+            matches_symbol = not symbol or _safe_sym_label(data.get("vt_symbol")) == symbol
+            item.setHidden(not (matches_mode and matches_query and matches_symbol))
+            if first_visible is None and not item.isHidden():
+                first_visible = item
+        current = self.strategy_tree.currentItem()
+        if current is None or current.isHidden():
+            self.strategy_tree.setCurrentItem(first_visible)
 
     def add_strategy(self) -> None:
         if getattr(self.cta_engine, "builtin_only", False):
@@ -1390,27 +1520,31 @@ class BitgetCtaManager(QtWidgets.QWidget):
                 self, "没有可用模板", "未发现策略模板，请先检查策略包是否已正确加载。"
             )
             return
-        lookup = getattr(self.cta_engine, "existing_strategy_for_template", None)
-        existing = {name: linked for name in self.strategy_class_names if lookup and (linked := lookup(name))}
-        existing_symbols = {
-            name: (item.data(0, ROLE_SYMBOL) if (item := self._find_item(linked)) is not None else "")
-            for name, linked in existing.items()
-        }
+        existing = {}
+        if getattr(self.cta_engine, "builtin_only", False):
+            for name, row in self.strategy_data.items():
+                if row.get("read_only"):
+                    existing.setdefault(row["class_name"], []).append(name)
+        existing_symbols = {name: row.get("vt_symbol") for name, row in self.strategy_data.items()}
         template_dialog = StrategyTemplateDialog(
             self.strategy_class_names, self, existing=existing, symbols=existing_symbols
         )
         if template_dialog.exec_() != template_dialog.DialogCode.Accepted:
             return
         class_name = template_dialog.selected_class_name()
-        if linked := existing.get(class_name):
+        if linked := template_dialog.selected_instance_name():
             if item := self._find_item(linked):
                 if item.isHidden():
                     self.search_edit.clear()
+                    self.symbol_filter.setCurrentIndex(0)
                     self._set_sidebar_filter("all")
                 self.strategy_tree.setCurrentItem(item)
             return
         parameters = self.cta_engine.get_strategy_class_parameters(class_name)
-        editor = DescriptiveSettingEditor(parameters, class_name=class_name)
+        editor = DescriptiveSettingEditor(
+            parameters, class_name=class_name, main_engine=self.main_engine, cta_engine=self.cta_engine,
+            initial_symbol=self._initial_symbol, favorite_symbols=self._favorite_symbols,
+        )
         if editor.exec_() == editor.DialogCode.Accepted:
             setting = editor.get_setting()
             self.cta_engine.add_strategy(
@@ -1433,7 +1567,9 @@ class BitgetCtaManager(QtWidgets.QWidget):
         if not (name := self.current_strategy_name()):
             return
         editor = DescriptiveSettingEditor(
-            self.cta_engine.get_strategy_parameters(name), strategy_name=name
+            self.cta_engine.get_strategy_parameters(name), strategy_name=name,
+            main_engine=self.main_engine, cta_engine=self.cta_engine,
+            initial_symbol=self._initial_symbol, favorite_symbols=self._favorite_symbols,
         )
         if editor.exec_() == editor.DialogCode.Accepted:
             self.cta_engine.edit_strategy(name, editor.get_setting())
@@ -1458,6 +1594,8 @@ class BitgetCtaManager(QtWidgets.QWidget):
         if item:
             self.strategy_tree.takeTopLevelItem(self.strategy_tree.indexOfTopLevelItem(item))
         self.strategy_data.pop(name, None)
+        self._refresh_symbol_filter()
+        self._apply_symbol_filter()
         parameter = self.parameter_monitors.pop(name, None)
         variable = self.variable_monitors.pop(name, None)
         if parameter:
@@ -1468,6 +1606,25 @@ class BitgetCtaManager(QtWidgets.QWidget):
 
     def roll(self) -> None:
         RolloverTool(self).exec_()
+
+    def _disconnect_theme(self, *_args) -> None:
+        theme = getattr(self, "_theme", None)
+        if theme is None:
+            return
+        try:
+            theme.changed.disconnect(self._on_theme_changed)
+        except (RuntimeError, TypeError):
+            pass
+
+    def closeEvent(self, event) -> None:
+        self.route_timer.stop()
+        self.trigger_monitor.set_active(False)
+        self._disconnect_theme()
+        try:
+            self.event_engine.unregister(EVENT_CTA_STRATEGY, self.signal_strategy.emit)
+        except (ValueError, KeyError, RuntimeError):
+            pass
+        super().closeEvent(event)
 
     def showEvent(self, event):
         super().showEvent(event)

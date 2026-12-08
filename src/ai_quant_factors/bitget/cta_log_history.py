@@ -31,7 +31,7 @@ class CtaLogHistory:
         if legacy:
             # Compatibility with older servers, preserving original event time.
             rows = [dict(id='probe:' + str(e['event_id']), time=e['time'],
-                source='BITGET', strategy='real_minute_order_probe',
+                source='BITGET', strategy='real_minute_order_probe', symbol=e.get('symbol', ''),
                 message=e['kind'] + ' · ' + str(e.get('message') or e.get('error') or e.get('phase') or e.get('case') or ''))
                 for e in raw_rows]
         fingerprint = (account, error, len(rows),
@@ -53,8 +53,9 @@ class CtaLogHistory:
     def get(self):
         return deepcopy(self.rows)
 
-    def page(self, before=None):
-        return self.session.query('cta.logs', view=self.view, before=before, limit=200)
+    def page(self, before=None, *, strategy=None, symbol=None):
+        scope = {key: value for key, value in {'strategy': strategy, 'symbol': symbol}.items() if value}
+        return self.session.query('cta.logs', view=self.view, before=before, limit=200, **scope)
 
 
 def _signature(row):

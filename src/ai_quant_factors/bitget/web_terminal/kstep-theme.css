@@ -29,6 +29,15 @@
   --kstep-ma-7: #a47b17;
   --kstep-ma-25: #8175b2;
   --kstep-ma-99: #5989ad;
+  --kstep-ema-7: #d97706;
+  --kstep-ema-25: #0d9488;
+  --kstep-ema-99: #db2777;
+  --kstep-boll-up: #c08400;
+  --kstep-boll-mb: #6366f1;
+  --kstep-boll-dn: #9333ea;
+  --kstep-boll-fill: rgba(99, 102, 241, 0.07);
+  --kstep-mavol-1: #c58b10;
+  --kstep-mavol-2: #8175b2;
   --kstep-scrollbar: #697586;
 }
 
@@ -50,6 +59,15 @@
   --kstep-ma-7: #f5d546;
   --kstep-ma-25: #a9a0dc;
   --kstep-ma-99: #83b1d8;
+  --kstep-ema-7: #fb923c;
+  --kstep-ema-25: #2dd4bf;
+  --kstep-ema-99: #f472b6;
+  --kstep-boll-up: #facc15;
+  --kstep-boll-mb: #818cf8;
+  --kstep-boll-dn: #c084fc;
+  --kstep-boll-fill: rgba(129, 140, 248, 0.09);
+  --kstep-mavol-1: #f5d546;
+  --kstep-mavol-2: #a9a0dc;
   --kstep-scrollbar: #8c9aaf;
 }
 

@@ -105,7 +105,7 @@ def main(smoke_hook=None):
     os.environ["PATH"] = str(pyside) + os.pathsep + os.environ.get("PATH", "")
     if hasattr(os, "add_dll_directory"):
         DLL_HANDLES.append(os.add_dll_directory(str(pyside)))
-    from PySide6.QtWidgets import QApplication, QMainWindow, QFileDialog
+    from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow, QStackedWidget
     from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile, QWebEngineScript
     from PySide6.QtWebEngineWidgets import QWebEngineView
 
@@ -198,6 +198,21 @@ def main(smoke_hook=None):
         def createWindow(self, _kind):
             return window(chart_only=True).centralWidget().page()
 
+    class PageHostStack(QStackedWidget):
+        def __init__(self, home_view, parent=None):
+            super().__init__(parent)
+            self.home_view = home_view
+            self.addWidget(home_view)
+
+        def page(self):
+            return self.home_view.page()
+
+        def setUrl(self, target_url):
+            return self.home_view.setUrl(target_url)
+
+        def url(self):
+            return self.home_view.url()
+
     class ClientWindow(QMainWindow):
         def closeEvent(self,event):
             super().closeEvent(event)
@@ -227,9 +242,17 @@ def main(smoke_hook=None):
             _tc.changed.connect(_sync_page_theme)
         view.page().windowCloseRequested.connect(win.close)
         if desktop:desktop.install(view.page())
-        win.setCentralWidget(view)
         section = 'K 线' if chart_only else '交易工作台'
         win.setWindowTitle(window_title(section, local_test=args.local_test))
+        if not chart_only and desktop is not None:
+            stack = PageHostStack(view, win)
+            win.page_stack = stack
+            win.home_view = view
+            win.setCentralWidget(stack)
+            desktop.attach_main_window(win, stack, view)
+        else:
+            win.home_view = view
+            win.setCentralWidget(view)
         if chart_only:
             def update_chart_title(title):
                 if title.startswith(PRODUCT_NAME + ' · ') and title.endswith(' · K 线'):

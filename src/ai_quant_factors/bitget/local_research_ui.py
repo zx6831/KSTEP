@@ -4,6 +4,8 @@ from datetime import datetime,timedelta,timezone
 from PySide6 import QtCore,QtWidgets
 
 from .remote_client import date
+from .backtest_archive import instrument_spec, normalized_symbol
+from .gateway import native_symbol
 from .secondary_presentation import polish_backtester
 from .appearance import colors
 from .secondary_theme import numeric_item
@@ -11,6 +13,22 @@ from .secondary_theme import numeric_item
 
 class ProgressBridge(QtCore.QObject):
     updated=QtCore.Signal(dict)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._on_updated = None
+        self._on_finished = None
+        self.updated.connect(self._handle_updated, QtCore.Qt.ConnectionType.QueuedConnection)
+
+    @QtCore.Slot(dict)
+    def _handle_updated(self, item):
+        if callable(self._on_updated):
+            self._on_updated(item)
+
+    @QtCore.Slot(object)
+    def handle_finished(self, *_):
+        if callable(self._on_finished):
+            self._on_finished()
 
 
 def configure_local_backtester(widget,engine,remote_session,configured):
@@ -37,13 +55,15 @@ def configure_local_backtester(widget,engine,remote_session,configured):
         manifest = result.get('research_manifest') or {}
         span = manifest.get('evaluation_range') or {}
         identity = manifest.get('parameters') or {}
+        contract = normalized_symbol(identity.get('vt_symbol'), identity.get('symbol'),
+                                     (manifest.get('data') or {}).get('contract'), default='BTCUSDT')
         if not stats and not span:
             return
         if span and identity:
             start, end = (datetime.fromtimestamp(span[key] / 1000, tz).strftime('%Y-%m-%d') for key in ('start_ms', 'end_ms'))
-            widget._research_result_context.setText(f"{identity.get('class_name', '回测结果')}  ·  {start} 至 {end}（不含）")
+            widget._research_result_context.setText(f"{contract}  ·  {identity.get('class_name', '回测结果')}  ·  {start} 至 {end}（不含）")
         else:
-            widget._research_result_context.setText('回测结果' if stats else '暂无回测结果')
+            widget._research_result_context.setText(f'{contract} · 回测结果' if stats else '暂无回测结果')
         for key, label in widget._research_summary.items():
             value = stats.get(key)
             if value is None:
@@ -75,10 +95,11 @@ def configure_local_backtester(widget,engine,remote_session,configured):
                 for col, value in enumerate(values):
                     table.setItem(index, col, numeric_item(value) if col >= 3 else QtWidgets.QTableWidgetItem(value))
 
-    widget.signal_backtesting_finished.connect(lambda *_: result_context())
+    signals=ProgressBridge(widget);widget.research_signals=signals
+    signals._on_finished = result_context
+    widget.signal_backtesting_finished.connect(signals.handle_finished, QtCore.Qt.ConnectionType.QueuedConnection)
 
     dataset=QtWidgets.QComboBox();dataset.addItem('本地行情',False)
-    if engine.personal_cache.overview()[2]:dataset.addItem('导入的 CSV 数据',True)
     def select(index):
         try:engine.select_dataset(bool(dataset.itemData(index)));refresh_coverage()
         except Exception as exc:
@@ -87,7 +108,6 @@ def configure_local_backtester(widget,engine,remote_session,configured):
     dataset.setAccessibleName("行情来源")
     coverage=QtWidgets.QLabel();coverage.setWordWrap(True);box.insertWidget(1,coverage)
     coverage.setProperty("secondaryMuted", True)
-    signals=ProgressBridge(widget);widget.research_signals=signals
     def update(item):
         phase=item['phase'];value=item.get('progress')
         active = phase not in {'completed', 'failed', 'cancelled'}
@@ -120,21 +140,49 @@ def configure_local_backtester(widget,engine,remote_session,configured):
             progress.setValue(value)
         progress.setFormat({'sync':'同步历史','loading':'加载本地策略','initialization':'检查预热历史','replay':'本地回放',
             'optimization':'本地优化'}.get(phase,phase)+(' %p%' if value is not None else ''))
-    signals.updated.connect(update);engine.progress_callbacks.append(signals.updated.emit)
+    progress_callback = signals.updated.emit
+    engine.progress_callbacks.append(progress_callback)
+    def _detach_progress(*_):
+        try:
+            engine.progress_callbacks.remove(progress_callback)
+        except ValueError:
+            pass
+    widget.destroyed.connect(_detach_progress)
     def refresh_coverage():
-        if engine.personal_cache.overview()[2] and dataset.findData(True)<0:dataset.addItem('导入的 CSV 数据',True)
-        dataset.blockSignals(True);dataset.setCurrentIndex(1 if engine.cache is engine.personal_cache else 0);dataset.blockSignals(False)
+        personal = bool(engine.personal_cache.overview()[2])
+        if not personal and engine.cache is engine.personal_cache:
+            if engine.thread and engine.thread.is_alive():
+                personal = True
+            else:
+                engine.select_dataset(False)
+        with QtCore.QSignalBlocker(dataset):
+            index = dataset.findData(True)
+            if personal and index < 0:
+                dataset.addItem('导入的 CSV 数据',True)
+            elif not personal and index >= 0:
+                dataset.removeItem(index)
+            dataset.setCurrentIndex(1 if engine.cache is engine.personal_cache else 0)
         first,last,count=engine.cache.overview()
         tz=timezone(timedelta(hours=8))
         if count:coverage.setText(f'本地缓存：{count:,}分钟线；'+datetime.fromtimestamp(first/1000,tz).strftime('%Y-%m-%d %H:%M')+' ～ '+datetime.fromtimestamp(last/1000,tz).strftime('%Y-%m-%d %H:%M')+'（北京时间）')
         else:coverage.setText('暂无本地行情')
-    refresh_coverage();signals.updated.connect(lambda item:refresh_coverage() if item['phase']=='completed' else None)
+    def _handle_progress(item):
+        update(item)
+        if item.get('phase') == 'completed':
+            refresh_coverage()
+    signals._on_updated = _handle_progress
+    refresh_coverage()
     coverage_timer=QtCore.QTimer(widget);coverage_timer.setInterval(5000);coverage_timer.timeout.connect(lambda: refresh_coverage() if widget.isVisible() else None);coverage_timer.start()
     def recent(days):
-        first,last,count=engine.cache.overview()
+        active = normalized_symbol(widget.symbol_line.text())
+        cache = engine.cache
+        if getattr(cache, 'symbol', active) != active:
+            cache = engine.get_cache(active, personal=False)
+        _,last,count=cache.overview()
         if not count:
             rows=remote_session.snapshot.get('data_overview',{}).get('database',[])
-            row=next((r for r in rows if r['interval']=='1m'),None)
+            row=next((r for r in rows if r.get('interval')=='1m' and r.get('exchange')=='GLOBAL'
+                      and normalized_symbol(r.get('symbol')) == active),None)
             end=datetime.fromisoformat(row['end']).date() if row else datetime.now().date()-timedelta(days=1)
         else:end=datetime.fromtimestamp(last/1000,timezone(timedelta(hours=8))).date()
         start=end-timedelta(days=days)
@@ -146,7 +194,6 @@ def configure_local_backtester(widget,engine,remote_session,configured):
     box.insertLayout(3, shortcuts)
     if not widget.symbol_line.text().strip():
         widget.symbol_line.setText('BITGET_USDT-FUTURES_BTCUSDT.GLOBAL')
-    from .gateway import native_symbol
     from .market_storage import available_symbols
     from .terminal_design import ContractAlias
     symbols = available_symbols(allow_fallback_scan=False) or ['BTCUSDT']
@@ -158,9 +205,34 @@ def configure_local_backtester(widget,engine,remote_session,configured):
     interval=widget.interval_combo.currentText();widget.interval_combo.clear();widget.interval_combo.addItems(['1m','1h'])
     widget.interval_combo.setCurrentText(interval if interval in {'1m','1h'} else '1m')
     if not configured:
-        widget.class_combo.setCurrentText('DoubleMaStrategy');recent(7)
+        widget.class_combo.setCurrentText('DoubleMaStrategy')
         for name,value in (('size_line','1'),('rate_line','.0006'),('slippage_line','0'),('pricetick_line','.1'),('capital_line','100000')):
             getattr(widget,name).setText(value)
+
+    active_symbol = None
+
+    def change_symbol():
+        nonlocal active_symbol
+        symbol = normalized_symbol(widget.symbol_line.text())
+        if not symbol or symbol == active_symbol:
+            return
+        try:
+            engine.select_symbol(symbol)
+        except (OSError, ValueError, RuntimeError) as error:
+            widget.write_log(str(error))
+            return
+        active_symbol = symbol
+        widget.symbol_line.setText(f'{native_symbol(symbol)}.GLOBAL')
+        tick = instrument_spec(remote_session.snapshot, symbol).get('price_step')
+        if tick is not None:
+            widget.pricetick_line.setText(str(tick))
+        refresh_coverage()
+
+    widget.symbol_line.editingFinished.connect(change_symbol)
+    widget.symbol_line.textChanged.connect(lambda: change_symbol() if not widget.symbol_line.hasFocus() else None)
+    change_symbol()
+    if not configured:
+        recent(7)
     restore=QtWidgets.QPushButton('最近结果');actions.addWidget(restore)
     def load():
         try:

@@ -161,6 +161,17 @@ class RunningServer:
         data = response.json()
         return data if data["state"] not in {"accepted", "running"} else None
 
+    def restart_core(self, before):
+        os.kill(before["core_pid"], signal.SIGTERM)
+
+        def ready():
+            snapshot = self.snapshot()
+            if snapshot["market_fresh"] and snapshot["engine_epoch"] != before["engine_epoch"]:
+                return snapshot
+            return None
+
+        return eventually(ready, timeout=30)
+
     def stop(self):
         # Multi-account supervisors keep other cores alive when the primary
         # exits. Terminate only this test's verified process tree on Windows.
@@ -388,38 +399,33 @@ def test_api_restart_pause_and_viewer_exit_leave_core_running(server):
 
 def test_core_kill_restores_positions_without_auto_start(server):
     assert server.send(server.request("strategy.create", "recovery", class_name="PaperHeartbeatStrategy",
-        parameters={"hold_seconds":60,"flat_seconds":1,"max_round_trips":1}))["state"] == "succeeded"
+        symbol="ETHUSDT", parameters={"hold_seconds":60,"flat_seconds":1,"max_round_trips":1,"fixed_size":.01}))["state"] == "succeeded"
     assert server.send(server.request("strategy.init", "recovery"))["state"] == "succeeded"
     assert server.send(server.request("strategy.start", "recovery"))["state"] == "succeeded"
     before = eventually(lambda: server.snapshot() if server.snapshot()["positions"] else None)
-    os.kill(before["core_pid"], signal.SIGTERM)
-    server.process.wait(timeout=20)
-    restarted = RunningServer(server.root)
-    try:
-        after = eventually(lambda: restarted.snapshot() if restarted.snapshot()["market_fresh"] else None)
-        assert after["server_id"] == before["server_id"]
-        assert after["engine_epoch"] != before["engine_epoch"]
-        assert after["recovery_blocked"] and after["runtime_state"] == "BLOCKED"
-        assert after["positions"][0]["qty"] == before["positions"][0]["qty"]
-        assert not after["strategies"][0]["variables"]["trading"]
-        assert restarted.send(restarted.request("strategy.init","recovery"))["state"] == "failed"
-        assert restarted.send(restarted.request("strategy.start","recovery"))["state"] == "failed"
-        time.sleep(.7)
-        assert len(restarted.snapshot()["fills"]) == 1
-        command = restarted.request("recovery.close", position_id=after["positions"][0]["id"])
-        result = restarted.send(command)
-        assert result["state"] == "succeeded", result
-        flat = eventually(lambda: restarted.snapshot() if not restarted.snapshot()["positions"] else None)
-        assert len(flat["fills"]) == 2
-        assert len({o["id"] for o in flat["orders"]}) == 2
-        assert len({f["id"] for f in flat["fills"]}) == 2
-        assert not flat["strategies"][0]["variables"]["trading"]
-        assert flat["recovery_blocked"]  # explicit remove/recreate required after flatten
-        assert restarted.send(command) == result  # no duplicate close
-        assert restarted.send(restarted.request("strategy.remove","recovery"))["state"] == "succeeded"
-        assert not restarted.snapshot()["recovery_blocked"]
-    finally:
-        restarted.stop()
+    after = server.restart_core(before)
+    assert after["server_id"] == before["server_id"]
+    assert after["core_pid"] != before["core_pid"]
+    assert after["recovery_blocked"] and after["runtime_state"] == "BLOCKED"
+    assert after["positions"][0]["qty"] == before["positions"][0]["qty"]
+    assert after["positions"][0]["symbol"] == "ETHUSDT"
+    assert not after["strategies"][0]["variables"]["trading"]
+    assert server.send(server.request("strategy.init","recovery"))["state"] == "failed"
+    assert server.send(server.request("strategy.start","recovery"))["state"] == "failed"
+    time.sleep(.7)
+    assert len(server.snapshot()["fills"]) == 1
+    command = server.request("recovery.close", position_id=after["positions"][0]["id"])
+    result = server.send(command)
+    assert result["state"] == "succeeded", result
+    flat = eventually(lambda: server.snapshot() if not server.snapshot()["positions"] else None)
+    assert len(flat["fills"]) == 2
+    assert len({o["id"] for o in flat["orders"]}) == 2
+    assert len({f["id"] for f in flat["fills"]}) == 2
+    assert not flat["strategies"][0]["variables"]["trading"]
+    assert flat["recovery_blocked"]  # explicit remove/recreate required after flatten
+    assert server.send(command) == result  # no duplicate close
+    assert server.send(server.request("strategy.remove","recovery"))["state"] == "succeeded"
+    assert not server.snapshot()["recovery_blocked"]
 
 
 def test_real_callback_failures_and_private_entry_traps(tmp_path):
@@ -497,21 +503,15 @@ def test_pending_order_pause_restart_releases_reservation_without_reusing_id(ser
     assert server.send(server.request("strategy.resume","pending"))["state"] == "succeeded"
     pending=eventually(lambda: server.snapshot() if any(o["active"] for o in server.snapshot()["orders"]) else None)
     old_ids={o["id"] for o in pending["orders"]}
-    os.kill(pending["core_pid"],signal.SIGTERM)
-    server.process.wait(timeout=20)
-    restarted=RunningServer(server.root)
-    try:
-        restored=eventually(lambda: restarted.snapshot() if restarted.snapshot()["market_fresh"] else None)
-        assert restored["recovery_blocked"] and not restored["fills"] and not restored["positions"]
-        assert not any(o["active"] for o in restored["orders"])
-        assert {o["id"] for o in restored["orders"]} == old_ids
-        assert restarted.send(restarted.request("strategy.remove","pending"))["state"] == "succeeded"
-        assert restarted.send(restarted.request("strategy.create","new",class_name="PaperHeartbeatStrategy",
-            parameters={"hold_seconds":1,"flat_seconds":1,"max_round_trips":1}))["state"] == "succeeded"
-        assert restarted.send(restarted.request("strategy.init","new"))["state"] == "succeeded"
-        assert restarted.send(restarted.request("strategy.start","new"))["state"] == "succeeded"
-        final=eventually(lambda: restarted.snapshot() if len(restarted.snapshot()["fills"])==2 else None)
-        assert len({o["id"] for o in final["orders"]}) == len(old_ids)+2
-        assert not old_ids.intersection({f["id"] for f in final["fills"]})
-    finally:
-        restarted.stop()
+    restored = server.restart_core(pending)
+    assert restored["recovery_blocked"] and not restored["fills"] and not restored["positions"]
+    assert not any(o["active"] for o in restored["orders"])
+    assert {o["id"] for o in restored["orders"]} == old_ids
+    assert server.send(server.request("strategy.remove","pending"))["state"] == "succeeded"
+    assert server.send(server.request("strategy.create","new",class_name="PaperHeartbeatStrategy",
+        parameters={"hold_seconds":1,"flat_seconds":1,"max_round_trips":1}))["state"] == "succeeded"
+    assert server.send(server.request("strategy.init","new"))["state"] == "succeeded"
+    assert server.send(server.request("strategy.start","new"))["state"] == "succeeded"
+    final=eventually(lambda: server.snapshot() if len(server.snapshot()["fills"])==2 else None)
+    assert len({o["id"] for o in final["orders"]}) == len(old_ids)+2
+    assert not old_ids.intersection({f["id"] for f in final["fills"]})

@@ -8,11 +8,13 @@ import subprocess
 import time
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 from pathlib import Path
 
-from ..gateway import api_symbol, native_symbol
+from ..gateway import native_symbol
 from ..margin import optional_number
+from ..strategy_catalog import normalized_strategy_symbol
 from .real_v13_control import read as read_control
 
 BEIJING = timezone(timedelta(hours=8))
@@ -37,16 +39,10 @@ def discover_hosted_strategies(root):
 
 
 def _safe_symbol(raw):
-    text = str(raw or 'BTCUSDT').strip()
-    if '.' in text and not text.endswith('.GLOBAL'):
-        return 'BTCUSDT'
-    try:
-        return api_symbol(text.removesuffix('.GLOBAL'))
-    except ValueError:
-        return 'BTCUSDT'
+    return normalized_strategy_symbol('BTCUSDT' if raw is None else raw)
 
 
-@lru_cache(maxsize=2)
+@lru_cache(maxsize=32)
 def service_status(_time_bucket, strategy='v13'):
     try:
         result = subprocess.run(
@@ -118,17 +114,22 @@ def hosted_v13(root, account, *, report_read_failure=False, strategy='v13'):
         boundary = decision.get('boundary')
         last_close = datetime.fromtimestamp(boundary, BEIJING).strftime('%Y-%m-%d %H:%M:%S') if boundary else '—'
         target_lots = decision.get('target_lots')
-        target = round(target_lots * .0001, 4) if isinstance(target_lots, int) else '—'
         runtime = state['runtime']
+        step = Decimal(str(runtime.get('step_size') or .0001))
+        if not step.is_finite() or step <= 0:
+            return None
+        target = float(target_lots * step) if isinstance(target_lots, int) else '—'
         confirmed_position = runtime['core_qty'] + runtime['tactical_qty']
     except (OSError, sqlite3.Error):
         if report_read_failure:
             raise
         return None
-    except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
+    except (ValueError, TypeError, KeyError, AttributeError, OverflowError, InvalidOperation):
         return None
 
     sym = _safe_symbol(binding.get('symbol'))
+    if not sym:
+        return None
     status = (service_status(int(time.monotonic() // 5)) if strategy == 'v13'
               else service_status(int(time.monotonic() // 5), strategy))
     position = actual_position(account, time.time()) if sym == 'BTCUSDT' else actual_position(account, time.time(), symbol=sym)
@@ -154,7 +155,8 @@ def hosted_v13(root, account, *, report_read_failure=False, strategy='v13'):
             management = 'running'
         can_start = management in {'stopped', 'paused', 'stopping'} and applied and not (pending or fault or earn_blocked) and position is not None
         can_stop = control['desired'] == 'running'
-    class_name = binding.get('class_name') or ('BtcUsdtV14DualCoreStrategy' if strategy == 'v14' else 'BtcUsdtV13StrictStrategy')
+    is_v14 = strategy == 'v14' or runtime.get('schema') == 14
+    class_name = binding.get('class_name') or ('BtcUsdtV14DualCoreStrategy' if is_v14 else 'BtcUsdtV13StrictStrategy')
     return {
         'name': strategy.upper(),
         'symbol': f'{native_symbol(sym)}.GLOBAL',
@@ -179,6 +181,6 @@ def hosted_v13(root, account, *, report_read_failure=False, strategy='v13'):
             'bound_gateway_name': 'BITGET',
             **({'core1_qty': runtime.get('core1_qty'), 'core2_qty': runtime.get('core2_qty'),
                 'tactical_qty': runtime.get('tactical_qty'), 'second_used': runtime.get('second_used')}
-               if strategy == 'v14' else {}),
+               if is_v14 or 'V14' in class_name else {}),
         },
     }

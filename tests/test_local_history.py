@@ -86,3 +86,27 @@ def test_legacy_seed_is_fully_server_verified_before_incremental_mode(tmp_path):
     assert cache.unverified(0,120*MINUTE)==[]
     source.calls.clear();cache.ensure(0,120*MINUTE,now_ms=200*MINUTE)
     assert source.calls==[(60*MINUTE,120*MINUTE)]
+
+
+def test_runtime_archive_seed_resolution_and_persistent_local_delete(tmp_path, monkeypatch):
+    from ai_quant_factors.bitget.bitget_local_sync import bootstrap_local
+    from ai_quant_factors.bitget.market_storage import runtime_archive_write_path
+    from test_bitget_local_sync import seed
+
+    monkeypatch.setenv('BITGET_DATA_ROOT', str(tmp_path / 'shared'))
+    monkeypatch.setenv('BITGET_LOCAL_SYNC_ROOT', str(tmp_path / 'sync'))
+    archive = runtime_archive_write_path(tmp_path, 'ETHUSDT')
+    archive.parent.mkdir()
+    seed(archive, 'ETHUSDT')
+    path = tmp_path / 'research' / 'symbols' / 'ETHUSDT' / 'history.sqlite'
+    cache = HistoryCache(path, symbol='ETHUSDT')
+    assert archive in cache.seed_paths
+    assert bootstrap_local(cache) == 199
+    assert cache.delete('1h', suppress_seed=True) == 0
+    assert not cache.seed_suppressed()
+    assert cache.delete('1m', suppress_seed=True) == 199
+    reopened = HistoryCache(path, symbol='ETHUSDT')
+    assert reopened.seed_suppressed()
+    assert bootstrap_local(reopened) == 0
+    assert reopened.overview() == (None, None, 0)
+    assert len(read_archive(archive, 0, 200 * MINUTE, symbol='ETHUSDT')) == 199

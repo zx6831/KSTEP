@@ -18,8 +18,9 @@ PERIODS = {'1m': 60, '5m': 300, '15m': 900, '30m': 1800,
 
 
 class ChartHistory:
-    def __init__(self, paths, *, data_root=None):
+    def __init__(self, paths, *, data_root=None, research_root=None):
         self.data_root = Path(data_root).resolve() if data_root is not None else None
+        self.research_root = Path(research_root).resolve() if research_root is not None else None
         if isinstance(paths, dict):
             self.paths_by_symbol = {
                 api_symbol(k): [Path(p).resolve() for p in v]
@@ -34,20 +35,20 @@ class ChartHistory:
         sym = api_symbol(symbol)
         if self.paths_by_symbol is not None:
             result = [(p, True) for p in self.paths_by_symbol.get(sym, ())]
-            if self.data_root is not None:
-                canonical = storage_archive_path(sym, self.data_root).resolve()
-                if all(p != canonical for p, _ in result):
-                    result.append((canonical, False))
-            return result
-        if sym == 'BTCUSDT':
+        elif sym == 'BTCUSDT':
             result = [(p, True) for p in self.paths]
-            if self.data_root is not None:
-                canonical = storage_archive_path(sym, self.data_root).resolve()
-                if all(p != canonical for p, _ in result):
-                    result.append((canonical, False))
-            return result
+        else:
+            result = []
+        if self.research_root is not None and sym != 'BTCUSDT':
+            research = self.research_root / 'symbols' / sym / 'history.sqlite'
+            if all(p != research for p, _ in result):
+                result.append((research, False))
         if self.data_root is not None:
-            return [(storage_archive_path(sym, self.data_root).resolve(), False)]
+            canonical = storage_archive_path(sym, self.data_root).resolve()
+            if all(p != canonical for p, _ in result):
+                result.append((canonical, False))
+        if result or self.paths_by_symbol is not None or sym == 'BTCUSDT':
+            return result
         matched = []
         for path in self.paths:
             if not path.is_file():
@@ -146,8 +147,8 @@ class ExchangeBackedHistory:
                 cls._init_locks[key] = lock
             return lock
 
-    def __init__(self, paths, cache_path, source, stop, *, data_root=None):
-        self.local = ChartHistory(paths, data_root=data_root)
+    def __init__(self, paths, cache_path, source, stop, *, data_root=None, research_root=None):
+        self.local = ChartHistory(paths, data_root=data_root, research_root=research_root)
         self.cache_path = Path(cache_path).resolve()
         self.cache_path.parent.mkdir(parents=True, exist_ok=True)
         self.source, self.stop = source, stop
@@ -273,15 +274,16 @@ class ChartPages(QtCore.QObject):
     ready = QtCore.Signal(str)
     _completed = QtCore.Signal(str)
 
-    def __init__(self, paths, parent=None, *, cache_path=None, source=None, data_root=None):
+    def __init__(self, paths, parent=None, *, cache_path=None, source=None, data_root=None, research_root=None):
         super().__init__(parent)
         self.stop = threading.Event()
         if cache_path is None:
-            self.history = ChartHistory(paths, data_root=data_root)
+            self.history = ChartHistory(paths, data_root=data_root, research_root=research_root)
         else:
             from .client_chart_exchange import BitgetChartSource
             self.history = ExchangeBackedHistory(
-                paths, cache_path, source or BitgetChartSource(), self.stop, data_root=data_root
+                paths, cache_path, source or BitgetChartSource(), self.stop,
+                data_root=data_root, research_root=research_root
             )
         self.pending = set()
         self.closed = False

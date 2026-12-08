@@ -1,10 +1,22 @@
 """Design tokens, HiDPI vector icons, delegates, and QSS for the CTA workbench."""
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from .appearance import colors
-from .secondary_theme import accent
+from .appearance import NUMERIC_FONT, colors
+
+
+_NUMERIC_FAMILIES = [NUMERIC_FONT, "Consolas", "monospace"]
+_NUMERIC_QSS = ", ".join(f"'{family}'" for family in _NUMERIC_FAMILIES)
+_CHEVRON_PATH = (Path(__file__).resolve().parent / "assets" / "chevron.svg").as_posix()
+
+
+def cta_numeric_font(point_size: int = -1) -> QtGui.QFont:
+    font = QtGui.QFont(NUMERIC_FONT, point_size)
+    font.setFamilies(_NUMERIC_FAMILIES)
+    return font
 
 
 def _rgb(hex_color: str) -> str:
@@ -38,6 +50,8 @@ def cta_tokens(palette: dict | None = None) -> dict[str, str]:
             "muted": "#5D6B72",
             "subtle": "#76868F",
             "accent": "#007F69",
+            "primary": "#007F69",
+            "tab_indicator": "#00BE91",
             "accent_hover": "#006957",
             "accent_ink": "#FFFFFF",
             "accent_pale": "#E8F6F3",
@@ -58,6 +72,7 @@ def cta_tokens(palette: dict | None = None) -> dict[str, str]:
             "table_head": "#F2F5F7",
             "table_hover": "#F5F9FA",
             "selected_row": "#EAF5F3",
+            "scrollbar": "#697586",
             "focus": "#3E6CCC",
         }
     return {
@@ -75,7 +90,9 @@ def cta_tokens(palette: dict | None = None) -> dict[str, str]:
         "muted": "#8895A6",
         "subtle": "#6E7D90",
         "accent": "#44D5AE",
-        "accent_hover": "#5BE0BC",
+        "primary": "#00BE91",
+        "tab_indicator": "#44D5AE",
+        "accent_hover": "#44D5AE",
         "accent_ink": "#071A15",
         "accent_pale": "#15302B",
         "accent_line": "#275347",
@@ -95,6 +112,7 @@ def cta_tokens(palette: dict | None = None) -> dict[str, str]:
         "table_head": "#1B232E",
         "table_hover": "#202A38",
         "selected_row": "#17302C",
+        "scrollbar": "#8C9AAF",
         "focus": "#8CA6F2",
     }
 
@@ -317,7 +335,7 @@ class StrategyListDelegate(QtWidgets.QStyledItemDelegate):
         # Row 1 Right: compact symbol pill
         sym_width = 0
         if symbol:
-            sym_font = QtGui.QFont("Consolas")
+            sym_font = cta_numeric_font()
             sym_font.setPixelSize(10)
             sym_font.setWeight(QtGui.QFont.Weight.DemiBold)
             fm_sym = QtGui.QFontMetrics(sym_font)
@@ -348,7 +366,7 @@ class StrategyListDelegate(QtWidgets.QStyledItemDelegate):
         # Row 2 Right: Compact position chip
         pos_width = 0
         if pos_text:
-            pos_font = QtGui.QFont("Bahnschrift")
+            pos_font = cta_numeric_font()
             pos_font.setPixelSize(11)
             pos_font.setWeight(QtGui.QFont.Weight.DemiBold)
             fm_pos = QtGui.QFontMetrics(pos_font)
@@ -395,30 +413,126 @@ class StrategyListDelegate(QtWidgets.QStyledItemDelegate):
         painter.restore()
 
 
+def _control_styles(scope: str, c: dict[str, str], scrollbar: str) -> str:
+    return f"""
+        {scope} QLineEdit, {scope} QComboBox {{
+            background:{c['surface']};
+            color:{c['text']};
+            border:1px solid {c['stroke']};
+            border-radius:7px;
+            padding:0 10px;
+            min-height:32px;
+            font-size:12px;
+        }}
+        {scope} QLineEdit:hover, {scope} QComboBox:hover {{
+            border-color:{c['stroke_strong']};
+        }}
+        {scope} QLineEdit:focus, {scope} QComboBox:focus, {scope} QComboBox:on {{
+            border-color:{c['accent']};
+        }}
+        {scope} QLineEdit QToolButton {{
+            min-height:0;
+            min-width:0;
+            padding:0;
+            margin:0;
+            border:0;
+            background:transparent;
+        }}
+        {scope} QComboBox {{
+            combobox-popup:0;
+            padding-right:26px;
+        }}
+        {scope} QComboBox::drop-down {{
+            subcontrol-origin:padding;
+            subcontrol-position:top right;
+            width:26px;
+            border:0;
+            background:transparent;
+        }}
+        {scope} QComboBox::down-arrow {{
+            image:url("{_CHEVRON_PATH}");
+            width:10px;
+            height:6px;
+        }}
+        {scope} QComboBox > QLineEdit {{
+            background:transparent;
+            border:0;
+            min-height:0;
+            padding:0;
+        }}
+        {scope} QComboBox QAbstractItemView {{
+            background:{c['panel']};
+            color:{c['text']};
+            border:1px solid {c['stroke']};
+            border-radius:8px;
+            padding:4px;
+            outline:0;
+            selection-background-color:{c['selected_row']};
+            selection-color:{c['text']};
+        }}
+        {scope} QComboBox QAbstractItemView::item {{
+            min-height:26px;
+            padding:0 8px;
+            border-radius:5px;
+        }}
+        {scope} QComboBox QAbstractItemView::item:hover {{
+            background:{c['table_hover']};
+        }}
+        {scope} QComboBox QAbstractItemView::item:selected {{
+            background:{c['selected_row']};
+            color:{c['text']};
+        }}
+        {scope} QScrollBar {{
+            background:transparent;
+            border:0;
+            margin:0;
+        }}
+        {scope} QScrollBar:vertical {{ width:7px; }}
+        {scope} QScrollBar:horizontal {{ height:7px; }}
+        {scope} QScrollBar::handle {{
+            background:{_rgba(scrollbar, .30)};
+            border-radius:3px;
+        }}
+        {scope} QScrollBar::handle:vertical {{ min-height:24px; }}
+        {scope} QScrollBar::handle:horizontal {{ min-width:24px; }}
+        {scope} QScrollBar::handle:hover, {scope} QScrollBar::handle:pressed {{
+            background:{_rgba(scrollbar, .62)};
+        }}
+        {scope} QScrollBar::add-line, {scope} QScrollBar::sub-line {{
+            border:0;
+            background:transparent;
+            width:0;
+            height:0;
+        }}
+        {scope} QScrollBar::add-page, {scope} QScrollBar::sub-page {{
+            background:transparent;
+        }}
+    """
+
+
 def cta_stylesheet(palette: dict) -> str:
     """Scoped high-specificity stylesheet for the entire CTA workbench window."""
     t = cta_tokens(palette)
     c = {k: _rgb(v) for k, v in t.items() if k != "light"}
-    a = _rgb(accent())
 
     return f"""
+        {_control_styles('QWidget#ctaWorkbench', c, t['scrollbar'])}
         /* ─── Canvas & Structural Panels ─── */
-        QWidget#ctaWorkbench, QFrame#ctaDetailPanel {{
+        QWidget#ctaWorkbench, QWidget#ctaCanvas, QFrame#ctaDetailPanel {{
             background:{c['canvas']};
             border:0;
             color:{c['text']};
         }}
 
         QWidget#ctaWorkbench QSplitter::handle:horizontal {{
-            background:{c['stroke']};
-            width:1px;
+            background:transparent;
         }}
 
         /* ─── Left Strategy Sidebar ─── */
         QFrame#ctaSidebar {{
             background:{c['panel']};
-            border:0;
-            border-right:1px solid {c['stroke']};
+            border:1px solid {c['stroke']};
+            border-radius:10px;
         }}
         QLabel#ctaSectionTitle {{
             font-size:14px;
@@ -429,7 +543,7 @@ def cta_stylesheet(palette: dict) -> str:
         QLabel#ctaRunningSummary {{
             font-size:11px;
             font-weight:500;
-            font-family:Bahnschrift,Consolas,'Microsoft YaHei UI',monospace;
+            font-family:{_NUMERIC_QSS};
             color:{c['muted']};
             background:{c['surface_soft']};
             border:1px solid {c['stroke_soft']};
@@ -437,44 +551,19 @@ def cta_stylesheet(palette: dict) -> str:
             padding:0 8px;
         }}
 
-        QLineEdit#ctaSearch, QLineEdit[ctaInlineSearch="true"] {{
-            background:{c['canvas']};
-            border:1px solid {c['stroke']};
-            border-radius:6px;
-            padding:0 10px;
-            min-height:32px;
-            max-height:32px;
-            font-size:12px;
-            color:{c['text']};
-        }}
-        QWidget#ctaWorkbench QLineEdit QToolButton {{
-            min-height:0;
-            min-width:0;
-            padding:0;
-            margin:0;
-            border:0;
-            background:transparent;
-        }}
-        QLineEdit#ctaSearch:hover, QLineEdit[ctaInlineSearch="true"]:hover {{
-            border-color:{c['stroke_strong']};
-        }}
-        QLineEdit#ctaSearch:focus, QLineEdit[ctaInlineSearch="true"]:focus {{
-            border-color:{a};
-            background:{c['panel']};
-        }}
+        QComboBox#ctaSymbolFilter {{ font-family:{_NUMERIC_QSS}; }}
 
         /* ─── Sidebar Segmented Filter ─── */
         QFrame#ctaFilterStrip {{
-            background:{c['canvas']};
-            border:1px solid {c['stroke_soft']};
-            border-radius:6px;
-            padding:2px;
+            background:{c['surface']};
+            border:1px solid {c['stroke']};
+            border-radius:7px;
         }}
         QWidget#ctaWorkbench QPushButton[ctaFilterBtn="true"] {{
-            min-height:26px;
+            min-height:24px;
             padding:0 8px;
-            border:0;
-            border-radius:4px;
+            border:1px solid transparent;
+            border-radius:5px;
             background:transparent;
             color:{c['muted']};
             font-size:12px;
@@ -485,9 +574,9 @@ def cta_stylesheet(palette: dict) -> str:
             background:{c['surface_hover']};
         }}
         QWidget#ctaWorkbench QPushButton[ctaFilterBtn="true"]:checked {{
-            background:{c['panel']};
-            color:{c['text']};
-            border:1px solid {c['stroke']};
+            background:{c['accent_pale']};
+            color:{c['accent']};
+            border-color:{c['accent_line']};
         }}
 
         QTreeWidget#ctaStrategies {{
@@ -519,7 +608,7 @@ def cta_stylesheet(palette: dict) -> str:
         }}
         QLabel#ctaSymbol {{
             color:{c['text2']};
-            font-family:Bahnschrift,Consolas,monospace;
+            font-family:{_NUMERIC_QSS};
             font-size:11px;
             font-weight:600;
             padding:0 8px;
@@ -562,9 +651,9 @@ def cta_stylesheet(palette: dict) -> str:
 
         /* ─── Contextual Alert Banner ─── */
         QFrame#ctaAlertBanner {{
-            border-radius:7px;
+            border-radius:10px;
             border:1px solid {c['stroke']};
-            background:{c['surface_soft']};
+            background:{c['panel']};
         }}
         QFrame#ctaAlertBanner[ctaAlertTone="blocked"] {{
             background:{c['down_bg']};
@@ -597,7 +686,7 @@ def cta_stylesheet(palette: dict) -> str:
         QFrame[ctaMetricCard="true"] {{
             background:{c['panel']};
             border:1px solid {c['stroke']};
-            border-radius:8px;
+            border-radius:10px;
         }}
         QFrame[ctaMetricCard="true"]:hover {{
             border-color:{c['stroke_strong']};
@@ -614,10 +703,10 @@ def cta_stylesheet(palette: dict) -> str:
             border:0;
         }}
         QFrame[ctaMetricCard="true"] QLabel[secondaryValue="true"] {{
-            font-size:24px;
+            font-size:20px;
             font-weight:600;
             color:{c['text']};
-            font-family:Bahnschrift,Consolas,monospace;
+            font-family:{_NUMERIC_QSS};
             background:transparent;
             border:0;
         }}
@@ -636,21 +725,21 @@ def cta_stylesheet(palette: dict) -> str:
         QFrame#ctaMainCard {{
             background:{c['panel']};
             border:1px solid {c['stroke']};
-            border-radius:8px;
+            border-radius:10px;
         }}
         QTabWidget#ctaTabs::pane {{
             border:0;
             border-top:1px solid {c['stroke_soft']};
             background:{c['panel']};
-            border-bottom-left-radius:8px;
-            border-bottom-right-radius:8px;
+            border-bottom-left-radius:10px;
+            border-bottom-right-radius:10px;
         }}
         QTabWidget#ctaTabs QTabBar {{
             background:transparent;
             qproperty-expanding:false;
         }}
         QTabWidget#ctaTabs QTabBar::tab {{
-            padding:12px 16px;
+            padding:11px 16px;
             font-size:13px;
             font-weight:500;
             color:{c['muted']};
@@ -664,7 +753,21 @@ def cta_stylesheet(palette: dict) -> str:
         QTabWidget#ctaTabs QTabBar::tab:selected {{
             color:{c['text']};
             font-weight:600;
-            border-bottom:2px solid {a};
+            border-bottom:2px solid {c['tab_indicator']};
+        }}
+        QTabWidget#ctaTabs QTabBar::scroller {{
+            width:40px;
+        }}
+        QTabWidget#ctaTabs QTabBar QToolButton {{
+            min-height:0;
+            min-width:0;
+            padding:0;
+            border:0;
+            background:{c['panel']};
+            color:{c['text2']};
+        }}
+        QTabWidget#ctaTabs QTabBar QToolButton:hover {{
+            background:{c['surface_hover']};
         }}
 
         /* ─── Sub-Toolbars & Inline Filter Pills inside Tabs ─── */
@@ -676,7 +779,7 @@ def cta_stylesheet(palette: dict) -> str:
         QLabel[ctaCountBadge="true"] {{
             font-size:11px;
             font-weight:500;
-            font-family:Bahnschrift,Consolas,monospace;
+            font-family:{_NUMERIC_QSS};
             color:{c['muted']};
             background:transparent;
             border:0;
@@ -707,8 +810,9 @@ def cta_stylesheet(palette: dict) -> str:
         QWidget#ctaWorkbench QHeaderView::section {{
             background:{c['table_head']};
             color:{c['muted']};
+            font-family:'Microsoft YaHei UI';
             font-size:12px;
-            font-weight:600;
+            font-weight:500;
             border:0;
             border-bottom:1px solid {c['stroke_soft']};
             padding:8px 16px;
@@ -719,7 +823,7 @@ def cta_stylesheet(palette: dict) -> str:
             alternate-background-color:{c['surface_soft']};
             border:0;
             color:{c['text']};
-            gridline-color:{c['stroke_soft']};
+            font-family:{_NUMERIC_QSS};
             selection-background-color:{c['selected_row']};
             selection-color:{c['text']};
         }}
@@ -740,9 +844,9 @@ def cta_stylesheet(palette: dict) -> str:
 
         /* ─── Expanded Fill Detail Card ─── */
         QFrame#ctaFillDetailsCard {{
-            background:{c['canvas']};
+            background:{c['surface']};
             border:1px solid {c['stroke']};
-            border-radius:6px;
+            border-radius:10px;
         }}
         QLabel[ctaDetailKey="true"] {{
             color:{c['muted']};
@@ -753,7 +857,7 @@ def cta_stylesheet(palette: dict) -> str:
             color:{c['text']};
             font-size:12px;
             font-weight:600;
-            font-family:'Microsoft YaHei UI',Bahnschrift,Consolas;
+            font-family:{_NUMERIC_QSS};
             min-height:18px;
             background:transparent;
         }}
@@ -764,9 +868,9 @@ def cta_stylesheet(palette: dict) -> str:
             border:0;
         }}
         QFrame[ctaDiagCard="true"] {{
-            background:{c['canvas']};
-            border:1px solid {c['stroke_soft']};
-            border-radius:7px;
+            background:{c['surface']};
+            border:1px solid {c['stroke']};
+            border-radius:10px;
         }}
         QLabel[ctaDiagCardTitle="true"] {{
             font-size:12px;
@@ -783,7 +887,7 @@ def cta_stylesheet(palette: dict) -> str:
             font-size:12px;
             font-weight:600;
             color:{c['text']};
-            font-family:Bahnschrift,Consolas,'Microsoft YaHei UI';
+            font-family:{_NUMERIC_QSS};
             background:transparent;
         }}
         QLabel[ctaDiagVal="true"][ctaTone="up"] {{ color:{c['up']}; }}
@@ -795,7 +899,7 @@ def cta_stylesheet(palette: dict) -> str:
         QFrame#ctaCapabilityBanner {{
             background:{c['info_bg']};
             border:1px solid {c['info_border']};
-            border-radius:6px;
+            border-radius:10px;
         }}
         QLabel#ctaStopOrderNotice {{
             color:{c['text2']};
@@ -825,10 +929,10 @@ def cta_stylesheet(palette: dict) -> str:
         QWidget#ctaWorkbench QPushButton {{
             min-height:30px;
             padding:0 12px;
-            border-radius:6px;
+            border-radius:7px;
             font-size:12px;
             font-weight:600;
-            background:{c['panel']};
+            background:{c['surface']};
             border:1px solid {c['stroke']};
             color:{c['text2']};
         }}
@@ -844,34 +948,34 @@ def cta_stylesheet(palette: dict) -> str:
         }}
 
         /* Primary Accent Buttons (higher specificity than generic rule) */
-        QWidget#ctaWorkbench QPushButton#ctaCreateStrategy,
-        QWidget#ctaWorkbench QPushButton#ctaInitialize,
-        QWidget#ctaWorkbench QPushButton#ctaStart,
-        QWidget#ctaWorkbench QPushButton[ctaBtnVariant="primary"] {{
-            background:{c['accent']};
-            border:1px solid {c['accent']};
+        QWidget#ctaWorkbench QPushButton#ctaCreateStrategy:enabled,
+        QWidget#ctaWorkbench QPushButton#ctaInitialize:enabled,
+        QWidget#ctaWorkbench QPushButton#ctaStart:enabled,
+        QWidget#ctaWorkbench QPushButton[ctaBtnVariant="primary"]:enabled {{
+            background:{c['primary']};
+            border:1px solid {c['primary']};
             color:{c['accent_ink']};
         }}
-        QWidget#ctaWorkbench QPushButton#ctaCreateStrategy:hover,
-        QWidget#ctaWorkbench QPushButton#ctaInitialize:hover,
-        QWidget#ctaWorkbench QPushButton#ctaStart:hover,
-        QWidget#ctaWorkbench QPushButton[ctaBtnVariant="primary"]:hover {{
+        QWidget#ctaWorkbench QPushButton#ctaCreateStrategy:hover:enabled,
+        QWidget#ctaWorkbench QPushButton#ctaInitialize:hover:enabled,
+        QWidget#ctaWorkbench QPushButton#ctaStart:hover:enabled,
+        QWidget#ctaWorkbench QPushButton[ctaBtnVariant="primary"]:hover:enabled {{
             background:{c['accent_hover']};
             border-color:{c['accent_hover']};
             color:{c['accent_ink']};
         }}
 
         /* Danger Action Buttons */
-        QWidget#ctaWorkbench QPushButton#ctaStop,
-        QWidget#ctaWorkbench QPushButton#ctaStopAll,
-        QWidget#ctaWorkbench QPushButton[ctaBtnVariant="danger"] {{
+        QWidget#ctaWorkbench QPushButton#ctaStop:enabled,
+        QWidget#ctaWorkbench QPushButton#ctaStopAll:enabled,
+        QWidget#ctaWorkbench QPushButton[ctaBtnVariant="danger"]:enabled {{
             background:{c['down_bg']};
             color:{c['down']};
             border:1px solid {c['down_border']};
         }}
-        QWidget#ctaWorkbench QPushButton#ctaStop:hover,
-        QWidget#ctaWorkbench QPushButton#ctaStopAll:hover,
-        QWidget#ctaWorkbench QPushButton[ctaBtnVariant="danger"]:hover {{
+        QWidget#ctaWorkbench QPushButton#ctaStop:hover:enabled,
+        QWidget#ctaWorkbench QPushButton#ctaStopAll:hover:enabled,
+        QWidget#ctaWorkbench QPushButton[ctaBtnVariant="danger"]:hover:enabled {{
             border-color:{c['down']};
             background:{c['down_bg']};
             color:{c['down']};
@@ -960,6 +1064,7 @@ def cta_dialog_stylesheet(palette: dict | None = None) -> str:
     t = cta_tokens(palette)
     c = {k: _rgb(v) for k, v in t.items() if k != "light"}
     return f"""
+        {_control_styles('QDialog', c, t['scrollbar'])}
         QDialog {{
             background:{c['canvas']};
             color:{c['text']};
@@ -990,7 +1095,7 @@ def cta_dialog_stylesheet(palette: dict | None = None) -> str:
             border:1px solid {c['stroke_soft']};
             border-radius:4px;
             padding:1px 6px;
-            font-family:Consolas,monospace;
+            font-family:{_NUMERIC_QSS};
             font-size:11px;
         }}
         QDialog QLabel[role="badge"] {{
@@ -1005,7 +1110,7 @@ def cta_dialog_stylesheet(palette: dict | None = None) -> str:
         QDialog QFrame[role="field"] {{
             background:{c['panel']};
             border:1px solid {c['stroke']};
-            border-radius:7px;
+            border-radius:10px;
         }}
         QDialog QFrame[role="field"]:hover {{
             border-color:{c['stroke_strong']};
@@ -1013,45 +1118,17 @@ def cta_dialog_stylesheet(palette: dict | None = None) -> str:
         QDialog QFrame[role="identityField"] {{
             background:{c['card_hi']};
             border:1px solid {c['accent_line']};
-            border-radius:7px;
+            border-radius:10px;
         }}
         QDialog QFrame[role="card"] {{
             background:{c['panel']};
             border:1px solid {c['stroke']};
-            border-radius:8px;
-        }}
-        QDialog QLineEdit, QDialog QComboBox {{
-            min-height:32px;
-            max-height:32px;
-            padding:0 10px;
-            color:{c['text']};
-            background:{c['panel']};
-            border:1px solid {c['stroke']};
-            border-radius:6px;
-            font-size:12px;
-        }}
-        QDialog QLineEdit QToolButton {{
-            min-height:0;
-            min-width:0;
-            padding:0;
-            margin:0;
-            border:0;
-            background:transparent;
-        }}
-        QDialog QLineEdit:focus, QDialog QComboBox:focus {{
-            border-color:{c['accent']};
-        }}
-        QDialog QComboBox QAbstractItemView {{
-            background:{c['panel']};
-            color:{c['text']};
-            border:1px solid {c['stroke']};
-            selection-background-color:{c['selected_row']};
-            selection-color:{c['text']};
+            border-radius:10px;
         }}
         QDialog QListWidget {{
             background:{c['panel']};
             border:1px solid {c['stroke']};
-            border-radius:7px;
+            border-radius:10px;
             outline:0;
             padding:4px;
         }}
@@ -1079,10 +1156,10 @@ def cta_dialog_stylesheet(palette: dict | None = None) -> str:
         QDialog QPushButton {{
             min-height:32px;
             padding:0 16px;
-            border-radius:6px;
+            border-radius:7px;
             font-size:12px;
             font-weight:600;
-            background:{c['panel']};
+            background:{c['surface']};
             color:{c['text2']};
             border:1px solid {c['stroke']};
         }}
@@ -1091,12 +1168,17 @@ def cta_dialog_stylesheet(palette: dict | None = None) -> str:
             border-color:{c['stroke_strong']};
             color:{c['text']};
         }}
-        QDialog QPushButton[dialogPrimary="true"] {{
-            background:{c['accent']};
-            border:1px solid {c['accent']};
+        QDialog QPushButton:disabled {{
+            background:{c['surface_soft']};
+            border-color:{c['stroke_soft']};
+            color:{c['subtle']};
+        }}
+        QDialog QPushButton[dialogPrimary="true"]:enabled {{
+            background:{c['primary']};
+            border:1px solid {c['primary']};
             color:{c['accent_ink']};
         }}
-        QDialog QPushButton[dialogPrimary="true"]:hover {{
+        QDialog QPushButton[dialogPrimary="true"]:hover:enabled {{
             background:{c['accent_hover']};
             border-color:{c['accent_hover']};
             color:{c['accent_ink']};

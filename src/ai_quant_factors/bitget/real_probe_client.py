@@ -4,6 +4,7 @@ import json,time,uuid
 from types import SimpleNamespace
 from .remote_client import ViewEvents,native_wait
 from .margin import optional_number
+from .strategy_catalog import normalized_strategy_symbol
 from vnpy.event import Event
 from vnpy.trader.object import LogData
 
@@ -39,7 +40,8 @@ class RealProbeCta:
         if isinstance(hosted, list):
             self.hosted_display = {row['name']: self._display_row(row, account) for row in hosted}
         hosted = list(self.hosted_display.values())
-        self.classes.update({row['class_name']: row for row in account.get('hosted_templates', [])})
+        for template in account.get('hosted_templates', []):
+            self.classes.setdefault(template['class_name'], template)
         names = {row['name'] for row in hosted}
         for name in self.hosted_names - names:
             self._last_emitted.pop(name, None)
@@ -72,7 +74,10 @@ class RealProbeCta:
         pos = optional_number(row['variables'].get('pos'))
         old_pos = previous.get('display_pos')
         positions = account.get('positions') or ()
-        opened = positions[0].get('created_ms') if pos and len(positions) == 1 else None
+        symbol = normalized_strategy_symbol(row.get('symbol'))
+        matched = [p for p in positions if symbol and p.get('category', 'USDT-FUTURES') == 'USDT-FUTURES'
+                   and normalized_strategy_symbol(p.get('symbol')) == symbol]
+        opened = matched[0].get('created_ms') if pos and len(matched) == 1 else None
         old_opened = previous.get('opened')
         same_position = pos is None or (pos and old_pos and (pos > 0) == (old_pos > 0)
                                         and (opened is None or old_opened is None or opened == old_opened))
@@ -85,15 +90,20 @@ class RealProbeCta:
                     opened=(opened or old_opened) if same_position else opened)
     def init_engine(self):self.update(self.session.snapshot,force=True)
     def get_log_history(self):return self.log_history.get()
-    def load_log_history(self,before=None):return self.log_history.page(before)
+    def load_log_history(self, before=None, *, strategy=None, symbol=None):
+        return self.log_history.page(before, strategy=strategy, symbol=symbol)
     def get_all_strategy_class_names(self):return list(self.classes)
     def get_strategy_class_parameters(self,name):return deepcopy(self.classes[name]['defaults'])
-    def existing_strategy_for_template(self, name):
-        return self.classes.get(name, {}).get('strategy')
+    def existing_strategies_for_template(self, class_name):
+        return [name for name, row in self.hosted_display.items() if row.get('className') == class_name]
+
+    def existing_strategy_for_template(self, class_name):
+        names = self.existing_strategies_for_template(class_name)
+        return names[0] if names else self.classes.get(class_name, {}).get('strategy')
     def load_trigger_progress(self, strategy, before=None):
         return self.session.query(f'real.{strategy.lower()}.progress', view='REAL', strategy_id=strategy, before=before)
     def supports_trade_history(self, name):
-        return name in {'V13', 'V14'} and (name in self.hosted_display or name in self.hosted)
+        return name in self.hosted_names or name in self.hosted
     def load_trade_history(self, name):
         return self.session.query(f'real.{name.lower()}.fills', view='REAL', strategy_id=name)
     def get_strategy_parameters(self,name):return deepcopy(next(row['parameters'] for row in self.rows if row['name']==name))
@@ -122,9 +132,12 @@ class RealProbeCta:
         from PySide6 import QtWidgets
         try:
             q=self.session.query('real.probe.preview_start',view='REAL');p=q['parameters']
+            symbol = normalized_strategy_symbol(p.get('symbol')) or normalized_strategy_symbol(
+                next(row['symbol'] for row in self.rows if row['name'] == name))
+            coin = symbol.removesuffix('USDT')
             text=(f"实盘测试：{len(q['cases'])}步，1至{p['max_leverage']}倍；奇数全仓、偶数逐仓，先多后空。\n"
-                f"开多：{q['quantities']['long']} BTC，限价{p['buy_limit_price']} USDT/BTC\n"
-                f"开空：{q['quantities']['short']} BTC，限价{p['sell_limit_price']} USDT/BTC\n"
+                f"开多：{q['quantities']['long']} {coin}，限价{p['buy_limit_price']} USDT/{coin}\n"
+                f"开空：{q['quantities']['short']} {coin}，限价{p['sell_limit_price']} USDT/{coin}\n"
                 f"单笔名义额上限{p['max_notional_usdt']} USDT。下一分钟收盘撤单后继续。\n"
                 "限价单仍可能成交；出现成交后停止新单，不自动平仓。确认启动这一轮？")
             answer=QtWidgets.QMessageBox.question(None,'启动实盘测试策略',text,QtWidgets.QMessageBox.StandardButton.Yes|QtWidgets.QMessageBox.StandardButton.No,QtWidgets.QMessageBox.StandardButton.No)

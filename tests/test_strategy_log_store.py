@@ -130,3 +130,38 @@ def test_bridge_history_query_context_and_source_failure_leave_snapshot_availabl
         assert live['engine_epoch']=='e' and live['cta_logs']
         assert live['cta_log_error']
     finally:bridge.close()
+
+
+def test_symbol_filter_migrates_existing_receipts_and_enriches_new_logs(tmp_path):
+    old_schema = """
+        CREATE TABLE logs(id INTEGER PRIMARY KEY, identity TEXT UNIQUE NOT NULL,
+            environment TEXT NOT NULL, account TEXT NOT NULL, strategy TEXT NOT NULL,
+            time REAL NOT NULL, level TEXT NOT NULL, source TEXT NOT NULL,
+            message TEXT NOT NULL, provenance TEXT NOT NULL);
+    """
+    with sqlite3.connect(tmp_path / "cta_logs.sqlite") as db:
+        db.executescript(old_schema)
+        db.execute("INSERT INTO logs VALUES (1,?,?,?,?,?,?,?,?,?)", (
+            "PAPER:SIM:fill:e1", "PAPER", "SIM", "eth_alpha", 1500, "INFO", "PAPER成交",
+            "买入成交 · 0.2 BTC", "paper_fill_receipt",
+        ))
+    (tmp_path / ".vntrader").mkdir()
+    fill = dict(tradeid="e1", time=1500, direction="多", position_side="long",
+                strategy_owner="CtaStrategy_eth_alpha", volume=.2, price=2000,
+                symbol="BITGET_USDT-FUTURES_ETHUSDT.GLOBAL")
+    (tmp_path / ".vntrader/paper_equity.json").write_text(json.dumps({"fills": [fill]}), encoding="utf-8")
+    data = snapshot()
+    data["strategies"] = [dict(name="eth_alpha", symbol=fill["symbol"])]
+    data["logs"] = [dict(time=1600, message="[eth_alpha] 初始化", source="CtaStrategy"),
+                    dict(time=1700, message="其他合约日志", symbol="BTCUSDT")]
+    store = StrategyLogStore(tmp_path)
+    try:
+        store.sync(data, force=True)
+        rows = store.page("PAPER", "SIM", strategy="eth_alpha", symbol=fill["symbol"])["logs"]
+        assert [row["symbol"] for row in rows] == ["ETHUSDT", "ETHUSDT"]
+        assert rows[1]["id"] == "PAPER:SIM:1"
+        assert "0.2 ETH" in rows[1]["message"]
+        assert len(store.page("PAPER", "SIM", symbol="BTCUSDT")["logs"]) == 1
+        assert len(store.page("PAPER", "SIM")["logs"]) == 3
+    finally:
+        store.close()

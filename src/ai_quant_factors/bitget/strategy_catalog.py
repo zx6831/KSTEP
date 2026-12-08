@@ -3,14 +3,15 @@ from __future__ import annotations
 
 PARAMETER_HELP: dict[str, tuple[str, str]] = {
     'max_leverage': ('最大测试杠杆', '从1倍逐步递增到此值，奇数全仓、偶数逐仓；先多后空，完成后停止。范围1至10。'),
-    'buy_limit_price': ('开多限价 USDT/BTC', '实盘分钟测试的固定买入限价，不随市价追单。数量按最低名义金额和步长生成。'),
-    'sell_limit_price': ('开空限价 USDT/BTC', '实盘分钟测试的固定卖出限价，不随市价追单。'),
+    'buy_limit_price': ('开多限价 USDT', '实盘分钟测试的固定买入限价，不随市价追单。数量按最低名义金额和步长生成。'),
+    'sell_limit_price': ('开空限价 USDT', '实盘分钟测试的固定卖出限价，不随市价追单。'),
     'max_notional_usdt': ('单笔名义额上限 USDT', '限制委托价格乘数量，与杠杆保证金分开；实盘测试最多10USDT。'),
     "margin_mode": ("保证金模式", "测试范围：crossed全仓，isolated逐仓；使用PAPER独立模拟账本，不切换真实账户。"),
     "entry_side": ("形态入场方向", "long仅阳线开多，short仅阴线开空；全仓杠杆仍然多空共享。"),
     "expected_leverage": ("策略杠杆倍数", "PAPER测试委托独立使用此倍数计算保证金，不读取或修改首页手动杠杆；同范围不同杠杆/所有者不能混仓。"),
     "strategy_leverage": ("策略杠杆倍数", "PAPER委托冻结和持仓保证金按此倍数计算，首页设置不影响；V13原有信号和名义仓位预算不因该值放大。"),
     "strategy_name": ("实例名称", "用于区分不同运行实例。名称必须唯一，建议包含策略、账户和用途。"),
+    "symbol": ("交易合约", "选择 Bitget USDT 永续合约。"),
     "vt_symbol": ("交易合约", "vn.py 合约代码，例如 BITGET_USDT-FUTURES_BTCUSDT.GLOBAL。"),
     "fast_window": ("快速均线周期", "计算快速移动平均线使用的 K 线数量；越小越敏感。"),
     "slow_window": ("慢速均线周期", "计算慢速移动平均线使用的 K 线数量；通常应大于快速周期。"),
@@ -86,6 +87,32 @@ STRATEGY_TEMPLATE_HELP: dict[str, tuple[str, str]] = {
     "TianGongWord1Tpe160FrozenStrategy": ("天工 TPE160 冻结复现", "只用于冻结研究结果的审计复现，不开放交易执行。"),
     "TurtleSignalStrategy": ("海龟突破策略", "使用入场/退出通道和 ATR 的经典趋势跟踪策略。"),
 }
+
+
+_BTC_TUNED_STRATEGIES = {
+    "BtcUsdtV13StrictStrategy", "BtcUsdtV14DualCoreStrategy", "BtcUsdtV8CalmarStrategy",
+    "TianGongWord1BtcStrategy", "BtcMtfNoEma60mReplayStrategy",
+}
+
+
+def is_btc_tuned_strategy(class_name: str) -> bool:
+    return class_name in _BTC_TUNED_STRATEGIES
+
+
+def strategy_symbol_scope(class_name: str) -> str:
+    return "btc_tuned" if is_btc_tuned_strategy(class_name) else "multi"
+
+
+def normalized_strategy_symbol(value) -> str:
+    from .gateway import api_symbol
+
+    if not isinstance(value, str):
+        return ""
+    try:
+        symbol = api_symbol(value.strip().upper().removesuffix(".GLOBAL"))
+    except ValueError:
+        return ""
+    return symbol if symbol.isascii() and symbol != "USDT" else ""
 
 
 def strategy_template_help(class_name: str) -> tuple[str, str]:

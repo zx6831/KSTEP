@@ -18,13 +18,14 @@ from types import SimpleNamespace
 from vnpy.event import Event, EventEngine
 from vnpy.trader.constant import Direction, Exchange, Offset, OrderType
 from vnpy.trader.engine import MainEngine
-from vnpy.trader.event import EVENT_LOG, EVENT_ORDER, EVENT_TICK, EVENT_TRADE
+from vnpy.trader.database import DB_TZ
+from vnpy.trader.event import EVENT_CONTRACT, EVENT_LOG, EVENT_ORDER, EVENT_TICK, EVENT_TRADE
 from vnpy.trader.object import OrderRequest, SubscribeRequest, TickData
 from vnpy_ctastrategy.engine import CtaEngine
 from vnpy_paperaccount.engine import PaperEngine
 
 from ..gateway import BitgetGateway, api_symbol, contract_from_instrument, native_symbol
-from ..market_storage import available_datasets, resolve_archive_path
+from ..market_storage import available_datasets, data_root, resolve_runtime_archive
 from ..paper_account import PaperAccountService
 from ..paper_funding import PaperFundingWorker
 from ..paper_ledger import PaperEquityLedger
@@ -48,11 +49,11 @@ TEMPLATES = {
     "PaperHeartbeatStrategy": ("paper_heartbeat_v1", "PAPER 执行心跳"),
     "PaperBarSignalStrategy": ("paper_bar_signal_v1", "PAPER K线信号诊断"),
     "MarginCandleProbeStrategy": ("margin_candle_probe_v1", "PAPER K线与杠杆测试"),
-    "BtcUsdtV13StrictStrategy": ("btcusdt_v13_strict_vnpy_adapter", "BTCUSDT V13 严格手数"),
-    "BtcUsdtV14DualCoreStrategy": ("btcusdt_v14_dual_core", "BTCUSDT V14 双主仓 D0"),
+    "BtcUsdtV13StrictStrategy": ("btcusdt_v13_strict_vnpy_adapter", "V13 严格手数"),
+    "BtcUsdtV14DualCoreStrategy": ("btcusdt_v14_dual_core", "V14 双主仓 D0"),
 }
 PARAM_LABELS = {
-    "fixed_size": "每次数量 BTC", "hold_seconds": "持仓秒数", "flat_seconds": "空仓等待秒数",
+    "fixed_size": "每次数量", "hold_seconds": "持仓秒数", "flat_seconds": "空仓等待秒数",
     "max_round_trips": "最多开平轮次", "warmup_days": "历史预热天数", "margin_mode": "保证金模式",
     "strategy_leverage": "策略杠杆", "expected_leverage": "策略杠杆", "entry_side": "入场方向",
     "order_timeout_seconds": "委托超时秒数", "cancel_ack_timeout_seconds": "撤单确认超时秒数",
@@ -126,7 +127,7 @@ class PaperRuntime:
 
         self.root = root.resolve()
         self.source_root = Path(source_root).resolve()
-        self.data_root = self.source_root / "data/bitget"
+        self.data_root = data_root(os.getenv("BITGET_DATA_ROOT") or self.source_root / "data/bitget")
         if utility.TEMP_DIR.resolve() != self.root / ".vntrader":
             raise RuntimeError("必须先隔离data-root再导入vn.py；拒绝访问现有账户目录")
         # A process-wide trap supplements the public-only gateway and final router.
@@ -183,7 +184,7 @@ class PaperRuntime:
         elif offline:
             self.gateway.archive_path = self.root/'market-history.sqlite'
         else:
-            shared_archive = resolve_archive_path(self.active_symbol, self.data_root if self.data_root.is_dir() else None)
+            shared_archive = resolve_runtime_archive(self.root, self.active_symbol, data_root=self.data_root)
             if shared_archive.is_file():
                 self.gateway.archive_path = shared_archive.resolve()
         paper = self.main.add_engine(HostedPaperEngine)
@@ -265,7 +266,7 @@ class PaperRuntime:
         from .workbench import Workbench
         self.workbench = Workbench(self)
         self.real = RealAccountReader(self.root, source_root)
-        self.jobs = JobController(self.root,source_root,self.gateway.archive_path,offline)
+        self.jobs = JobController(self.root,source_root,self.gateway.archive_path,offline,data_root=self.data_root)
         if offline:
             self.gateway.market.get = lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("离线测试禁止公共网络"))
             self._offline_contract()
@@ -277,7 +278,8 @@ class PaperRuntime:
             from functools import partial
             def sync_notice(status):
                 self.archive_status=dict(state=status.state,message=status.message,updated_at=time.time(),
-                    inserted=status.report.inserted if status.report else None)
+                    inserted=status.report.inserted if status.report else None,
+                    by_symbol=getattr(status.report,'by_symbol',{}))
             self.archive_sync=ArchiveSyncService(sync=partial(sync_public_histories,self.root,self._required_symbols,log=self.log),interval=60,notify=sync_notice)
             self.archive_sync.start()
         self._worker(self._clock, "paper-runtime-clock")
@@ -575,6 +577,21 @@ class PaperRuntime:
             with self.symbol_lock:
                 self._history_fetching.discard(sym)
 
+    def _ensure_strategy_contract(self, sym, vt_symbol):
+        if self.offline:
+            self.ensure_symbol_active(sym)
+        if self.main.get_contract(vt_symbol) is None:
+            try:
+                spec = self.gateway.ensure_contract(sym)
+                contract = contract_from_instrument(spec, self.gateway.gateway_name)
+                # This command runs on the event thread, so the queued contract event
+                # cannot update OMS until the command returns.
+                self.main.get_engine("oms").process_contract_event(Event(EVENT_CONTRACT, contract))
+            except (OSError, ValueError, KeyError, RuntimeError) as exc:
+                raise ProtocolError(f"{sym} 合约规格尚未就绪：{exc}") from exc
+        if not self.offline:
+            self.ensure_symbol_active(sym)
+
     def _fresh(self, symbol=None):
         sym = api_symbol(symbol) if symbol else self.active_symbol
         ts = self.tick_at_by_symbol.get(sym, 0.0)
@@ -621,7 +638,7 @@ class PaperRuntime:
         source = SyntheticChartSource()
         for period, (seconds, _) in INTERVALS.items():
             end = source.closed_end(period)
-            rows = source.fetch(period, end - 300*seconds*1000, end, symbol=sym)
+            rows = source.fetch(period, end - 400*seconds*1000, end, symbol=sym)
             bars = [make_bar(period, round(row['time']*1000),
                 [row['open'], row['high'], row['low'], row['close'], row['volume'], 0], symbol=sym) for row in rows]
             with self.symbol_lock:
@@ -940,7 +957,7 @@ class PaperRuntime:
             if api_sym not in self._allowed_symbols():
                 raise ProtocolError("该币种暂无完整本地数据，暂不支持创建策略", 400)
             vt_sym = f"{native_symbol(api_sym)}.GLOBAL"
-            self.ensure_symbol_active(api_sym)
+            self._ensure_strategy_contract(api_sym, vt_sym)
             self.cta.add_strategy(cls, name, vt_sym, params)
             if name not in self.cta.strategies:
                 raise ProtocolError("策略创建失败，请查看日志")
@@ -951,7 +968,17 @@ class PaperRuntime:
         if name in self.initializing:
             raise ProtocolError("策略初始化尚未结束")
         if action=='strategy.edit':
-            if strategy.trading or strategy.pos or self.margin.book.state['positions'] or self.main.get_all_active_orders():
+            owner = 'CtaStrategy_' + name
+            book = self.margin.book.state
+            owns_position = any(p.get('owner') == owner for p in book['positions'].values())
+            owns_order = any(o.get('active') and o.get('owner') == owner for o in book['orders'].values())
+            owns_active_order = any(
+                self.cta.orderid_strategy_map.get(o.vt_orderid) is strategy
+                or getattr(o, 'reference', '') == owner
+                or (getattr(o, 'extra', None) or {}).get('strategy_owner') == owner
+                for o in self.main.get_all_active_orders()
+            )
+            if strategy.trading or strategy.pos or owns_position or owns_order or owns_active_order:
                 raise ProtocolError('请先停止、平仓并清空委托，再修改参数')
             if not isinstance(params,dict) or set(params)-set(strategy.parameters) or params.get('allow_live') is True:
                 raise ProtocolError('策略参数无效或请求实盘权限')
@@ -972,9 +999,7 @@ class PaperRuntime:
                 raise ProtocolError("PAPER账户存在恢复仓位，核对并减仓前禁止初始化")
             if strategy.inited:
                 return "策略已经初始化"
-            self.ensure_symbol_active(_strategy_api_symbol(strategy))
-            if self.main.get_contract(strategy.vt_symbol) is None:
-                raise ProtocolError("合约规格尚未就绪")
+            self._ensure_strategy_contract(_strategy_api_symbol(strategy), strategy.vt_symbol)
             self.cta.failures.pop(name, None)
             self.initializing.add(name)
             self.store.bump(name)
@@ -1056,8 +1081,7 @@ class PaperRuntime:
             try:
                 if name not in getattr(self,'verified_strategy_recoveries',set()):
                     raise ProtocolError('策略仓位尚未核验')
-                from .strategy_recovery import validate_strategy_recovery
-                validate_strategy_recovery(self,name,restored=True)
+                self._validate_strategy_recovery(name, restored=True)
                 restored=True
             except ProtocolError as exc:
                 error=str(exc)
@@ -1074,21 +1098,33 @@ class PaperRuntime:
             self.store.finish(command_id, "succeeded", "策略初始化完成；尚未启动",result_version=self._result_version())
         self.on_pulse(None)
 
+    def _validate_strategy_recovery(self, name, *, restored=False):
+        from .strategy_recovery import validate_strategy_recovery
+
+        strategy = self.cta.strategies.get(name)
+        symbol = _strategy_api_symbol(strategy) if strategy is not None else self.active_symbol
+        context = SimpleNamespace(
+            errors=self.errors, accounts=self.accounts, main=self.main, margin=self.margin,
+            cta=self.cta, initializing=self.initializing, _fresh=lambda: self._fresh(symbol),
+        )
+        return validate_strategy_recovery(context, name, restored=restored)
+
     def _recovery_ack(self, request):
         """Acknowledge reconciled manual holdings without altering their book."""
         if request.get('confirmed') is not True:
             raise ProtocolError('请明确确认保留已核对的手动PAPER仓位')
         if not self.recovery_blocked:
             return 'PAPER恢复保护已解除；仓位保留，策略仍需手动启动'
-        if self.errors or self.accounts.accounting_error or not self._fresh():
+        symbols = {api_symbol(p['symbol']) for p in self.margin.book.state['positions'].values()}
+        if self.errors or self.accounts.accounting_error or any(
+                not self._fresh(sym) for sym in (symbols or {self.active_symbol})):
             raise ProtocolError('账本异常或行情陈旧，不能确认恢复')
         if self.main.get_all_active_orders() or self.accounts.pending_fills or any(o['active'] for o in self.margin.book.state['orders'].values()):
             raise ProtocolError('仍有活动委托或待处理成交，先核对最终状态')
         if any(s.trading or s.pos or s.inited for s in self.cta.strategies.values()):
             raise ProtocolError('策略须全部停止且未初始化、无策略持仓，才能认领手动仓位')
         if request.get('strategy_id'):
-            from .strategy_recovery import validate_strategy_recovery
-            result=validate_strategy_recovery(self,request['strategy_id'])
+            result=self._validate_strategy_recovery(request['strategy_id'])
             if not hasattr(self,'verified_strategy_recoveries'):
                 self.verified_strategy_recoveries=set()
             self.verified_strategy_recoveries.add(request['strategy_id'])
@@ -1108,11 +1144,11 @@ class PaperRuntime:
             raise ProtocolError("仍有活动委托或待处理成交，不能提交恢复减仓")
         if self.errors or self.accounts.accounting_error:
             raise ProtocolError("账本或发布异常，禁止恢复减仓；先核对故障")
-        if not self._fresh():
-            raise ProtocolError("行情不新鲜，不能恢复减仓")
         p = self.margin.book.state["positions"].get(request.get("position_id"))
         if p is None:
             raise ProtocolError("该恢复仓位已经变化")
+        if not self._fresh(api_symbol(p["symbol"])):
+            raise ProtocolError("行情不新鲜，不能恢复减仓")
         qty = self.margin.book.available_qty(p["symbol"], p["mode"], p["side"])
         if qty <= 0 or qty != p["qty"]:
             raise ProtocolError("存在冻结或可用量不完整，先核对未决委托")
@@ -1200,7 +1236,7 @@ class PaperRuntime:
                 if cached is None or cached[0] != version:
                     rows = [dict(time=bar.datetime.timestamp(), open=bar.open_price, high=bar.high_price,
                                  low=bar.low_price, close=bar.close_price, volume=bar.volume)
-                            for bar in candles.merge(period, bars)[-300:]]
+                            for bar in candles.merge(period, bars)[-400:]]
                     cached = (version, bars, rows)
                     self._chart_cache[key] = cached
                 charts[period] = cached[2]
@@ -1285,8 +1321,24 @@ class PaperRuntime:
             catalog_entries = merged_entries
         else:
             catalog_entries = datasets
+        database_rows = {}
+        for row in self.jobs.overview_data.get('database', ()):
+            if row.get('exchange') != 'GLOBAL' or row.get('interval') != '1m' or not row.get('count'):
+                continue
+            try:
+                db_symbol = api_symbol(row['symbol'])
+                dates = [datetime.fromisoformat(row[key]) for key in ('start', 'end')]
+                first_ms, last_ms = (int((dt if dt.tzinfo else dt.replace(tzinfo=DB_TZ)).timestamp() * 1000)
+                                     for dt in dates)
+            except (TypeError, ValueError, KeyError):
+                continue
+            database_rows[db_symbol] = dict(symbol=db_symbol, row_count=row['count'], first_ms=first_ms, last_ms=last_ms)
+        catalog_symbols = {entry['symbol'] for entry in catalog_entries}
+        catalog_entries = [*catalog_entries, *(row for sym, row in database_rows.items() if sym not in catalog_symbols)]
         for d in catalog_entries:
             dsym = d["symbol"]
+            if not d.get('row_count'):
+                d = database_rows.get(dsym, d)
             spec = self.gateway.instrument_specs.get(dsym, {})
             dtick = self.ticks.get(dsym)
             dmkt = (getattr(dtick, "extra", None) or {}).get("bitget_market", {}) if dtick else {}

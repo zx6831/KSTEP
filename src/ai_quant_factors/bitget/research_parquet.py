@@ -18,13 +18,18 @@ def file_sha(path):
     return digest.hexdigest()
 
 
-def prepare_snapshot(source,destination,expected_digest,stop=None):
+def prepare_snapshot(source,destination,expected_digest,stop=None,*,symbol=None):
     import pyarrow as pa
     import pyarrow.parquet as pq
     from .local_history import checked_stop
     destination=Path(destination);temporary=destination.with_suffix('.pending.parquet')
     digest=hashlib.sha256();count=0
-    schema=pa.schema([(FIELDS[0],pa.int64()),*[(n,pa.float64()) for n in FIELDS[1:]]],metadata={b'format':b'quant-research-1m-v1',b'data_sha256':expected_digest.encode()})
+    metadata={b'format':b'quant-research-1m-v1',b'data_sha256':expected_digest.encode()}
+    if symbol is not None:
+        from .gateway import api_symbol
+        metadata.update({b'symbol':api_symbol(str(symbol).removesuffix('.GLOBAL')).encode(),
+                         b'category':b'USDT-FUTURES'})
+    schema=pa.schema([(FIELDS[0],pa.int64()),*[(n,pa.float64()) for n in FIELDS[1:]]],metadata=metadata)
     try:
         with closing(sqlite3.connect(Path(source).resolve().as_uri()+'?mode=ro',uri=True)) as db,pq.ParquetWriter(temporary,schema,compression='zstd') as writer:
             cursor=db.execute('SELECT '+','.join(FIELDS)+' FROM candles ORDER BY timestamp_ms')
@@ -55,7 +60,13 @@ class ParquetHistory:
 def open_history(folder,request):
     from .local_history import HistoryCache
     from .backtest_archive import DATASET_FILE
-    if request.get('data_format')=='sqlite' or not request.get('frozen_parquet'):return HistoryCache(Path(folder)/DATASET_FILE,seed_paths=[])
+    if request.get('data_format')=='sqlite' or not request.get('frozen_parquet'):
+        from .gateway import api_symbol
+        spec=request.get('spec') or {}
+        data=(request.get('manifest') or {}).get('data') or {}
+        symbol=spec.get('symbol') or spec.get('vt_symbol') or data.get('symbol') or 'BTCUSDT'
+        return HistoryCache(Path(folder)/DATASET_FILE,seed_paths=[],
+                            symbol=api_symbol(str(symbol).removesuffix('.GLOBAL')))
     meta=request['frozen_parquet'];name=meta.get('file')
     if name!='dataset.parquet':raise ValueError('无效Parquet快照路径')
     path=Path(folder)/name
@@ -68,15 +79,20 @@ def open_history(folder,request):
     return ParquetHistory(path)
 
 
-def prepare_cached_snapshot(source,destination,expected_digest,cache_root,stop=None,max_bytes=512*1024*1024):
+def prepare_cached_snapshot(source,destination,expected_digest,cache_root,stop=None,max_bytes=512*1024*1024,*,symbol=None):
     """Reuse immutable content-addressed inputs; evict only rebuildable cache entries."""
     import re
     import shutil
     from .file_lock import exclusive_file_lock
     if not re.fullmatch(r'[a-f0-9]{64}',expected_digest):raise ValueError('Invalid source digest')
     cache_root=Path(cache_root);destination=Path(destination)
+    cache_key=expected_digest
+    if symbol is not None:
+        from .gateway import api_symbol
+        symbol=api_symbol(str(symbol).removesuffix('.GLOBAL'))
+        cache_key=f'{expected_digest}-{symbol}'
     with exclusive_file_lock(cache_root/'.build.lock'):
-        directory=cache_root/expected_digest;directory.mkdir(exist_ok=True)
+        directory=cache_root/cache_key;directory.mkdir(exist_ok=True)
         cached=directory/'dataset.parquet';receipt=directory/'receipt.json';meta=None
         try:
             value=json.loads(receipt.read_text(encoding='utf-8'))
@@ -85,7 +101,7 @@ def prepare_cached_snapshot(source,destination,expected_digest,cache_root,stop=N
         except (OSError,ValueError,KeyError,TypeError):pass
         hit=meta is not None
         if meta is None:
-            meta=prepare_snapshot(source,cached,expected_digest,stop)
+            meta=prepare_snapshot(source,cached,expected_digest,stop,symbol=symbol)
             pending=receipt.with_suffix('.pending.json');pending.write_text(json.dumps(meta),encoding='utf-8');os.replace(pending,receipt)
         if destination.exists():raise FileExistsError(str(destination))
         try:os.link(cached,destination)

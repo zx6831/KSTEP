@@ -79,10 +79,12 @@ def sync_archive_database(source=None, *, database=None, repair_start_ms=None, s
 
 def sync_archive_and_database(*,stop_event=None,symbol=None,archive_path=None,cache_root=None):
     from .cache_sync import has_active_env_archive,resolve_sync_targets,sync_closed_candles,SyncCancelled
+    from .market_storage import resolve_archive_path
     sym,target_archive,target_cache=resolve_sync_targets(
         archive_path=archive_path,cache_root=cache_root,symbol=symbol)
     pre_source=target_archive if target_archive.is_file() else (
-        default_archive() if archive_path is None and not has_active_env_archive() else target_archive)
+        resolve_archive_path(sym)
+        if archive_path is None and (sym != 'BTCUSDT' or not has_active_env_archive()) else target_archive)
     # Make already archived data readable even when public REST is offline.
     before=0
     try:before=sync_archive_database(source=pre_source,stop_event=stop_event,symbol=sym)
@@ -90,4 +92,42 @@ def sync_archive_and_database(*,stop_event=None,symbol=None,archive_path=None,ca
     except Exception:pass  # Public gap repair runs before the authoritative retry.
     report=sync_closed_candles(archive_path=target_archive,cache_root=target_cache,stop_event=stop_event,symbol=sym)
     after=sync_archive_database(source=target_archive,repair_start_ms=report.repaired_start_ms,stop_event=stop_event,symbol=sym)
-    return replace(report,database_bars=before+after)
+    return replace(report,database_bars=before+after,symbol=sym)
+
+
+def sync_archives_and_database(symbols, *, stop_event=None, archive_paths=None, cache_roots=None):
+    """Sync each distinct symbol and report individual failures alongside successful results."""
+    from .cache_sync import SyncCancelled, SyncReport
+
+    names = list(dict.fromkeys(api_symbol(symbol) for symbol in symbols))
+    if not names:
+        raise ValueError('没有要同步的合约')
+    reports = []
+    by_symbol = {}
+    first_error = None
+    for symbol in names:
+        if stop_event is not None and stop_event.is_set():
+            raise SyncCancelled()
+        try:
+            report = sync_archive_and_database(
+                symbol=symbol, stop_event=stop_event,
+                archive_path=(archive_paths or {}).get(symbol), cache_root=(cache_roots or {}).get(symbol),
+            )
+        except SyncCancelled:
+            raise
+        except Exception as exc:
+            first_error = first_error or exc
+            by_symbol[symbol] = dict(status='error', error=str(exc))
+        else:
+            reports.append(report)
+            by_symbol[symbol] = dict(status='ok', inserted=report.inserted, database_bars=report.database_bars,
+                                     gap_ranges=report.gap_ranges, end_ms=report.end_ms, error=None)
+    if not reports:
+        raise first_error
+    return SyncReport(
+        min(report.checked_start_ms for report in reports), max(report.end_ms for report in reports),
+        sum(report.inserted for report in reports), sum(report.gap_ranges for report in reports),
+        sum(report.database_bars for report in reports),
+        repaired_start_ms=min((r.repaired_start_ms for r in reports if r.repaired_start_ms is not None), default=None),
+        symbol=names[0], by_symbol=by_symbol,
+    )

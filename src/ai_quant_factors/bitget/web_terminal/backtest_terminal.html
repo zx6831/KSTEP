@@ -69,6 +69,9 @@
     .table-panel .panel-heading,.table-footer{flex-wrap:wrap}
     @media(min-width:871px){.major-grid>.params-panel{grid-column:2;grid-row:1}.major-grid>:is(.report-empty,#reportLoading,.chart-panel){grid-column:1;grid-row:1}}
     .history-panel{margin-top:18px}.history-list{padding:0 20px 16px;display:grid;gap:6px}.history-empty{padding:8px 0;color:var(--muted);font-size:12px}.history-item{display:flex;align-items:center;justify-content:space-between;gap:16px;width:100%;padding:12px 14px;border:1px solid var(--stroke);border-radius:6px;background:transparent;color:var(--text);text-align:left;cursor:pointer}.history-item:hover,.history-item[aria-current="true"]{border-color:var(--accent);background:rgba(72,160,128,.08)}.history-item:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.history-item:disabled{opacity:.5;cursor:default}.history-main{min-width:0;display:grid;gap:5px}.history-name{font-size:12px;font-weight:650;overflow:hidden;text-overflow:ellipsis}.history-meta,.history-time{font-size:11px;color:var(--muted)}.history-time{white-space:nowrap}
+    #historySymbolFilter{width:auto}.history-symbol{width:max-content;padding:1px 6px;border:1px solid var(--stroke);border-radius:4px;color:var(--text2);font:11px var(--mono)}
+    .coverage-control{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;margin:0 0 12px;color:var(--muted);font-size:11px}
+    @media(max-width:870px){.params-panel .coverage-control{grid-column:1/-1}}
   </style>
   <link rel="stylesheet" href="backtest_terminal_light.css">
   <link rel="stylesheet" href="backtest_replay.css">
@@ -168,7 +171,7 @@
               <button class="cost-toggle" id="costToggle" type="button" aria-expanded="false" aria-controls="costContent"><span class="cost-label"><svg class="icon icon-sm" aria-hidden="true"><use href="#ic-settings"/></svg>交易成本 <span class="cost-optional">TRADE COSTS</span></span><svg class="icon icon-sm cost-chevron" aria-hidden="true"><use href="#ic-chevron"/></svg></button>
               <div class="cost-fold"><div class="cost-clip" id="costContent" inert><div class="cost-inner">
                 <div class="form-row"><div class="form-field"><label for="fee">实际单边手续费</label><div class="inline-unit"><input class="field-control" id="fee" type="number" value="0.06" min="0" step="any"/><span>%</span></div></div><div class="form-field"><label for="slip">预计单边滑点成本</label><div class="inline-unit"><input class="field-control" id="slip" type="number" value="0.02" min="0" step="any"/><span>%</span></div></div></div>
-                <div class="form-row"><div class="form-field"><label for="multiplier">合约乘数</label><div class="inline-unit"><input class="field-control" id="multiplier" type="number" value="1" min="0.000001" step="any"/><span>倍</span></div></div><div class="form-field"><label for="tick">最小价格变动</label><div class="inline-unit"><input class="field-control" id="tick" type="number" value="0.1" min="0.000001" step="any"/><span>USDT</span></div></div></div>
+                <div class="form-row"><div class="form-field"><label for="multiplier">合约乘数</label><div class="inline-unit"><input class="field-control" id="multiplier" type="number" value="1" min="0.000001" step="any"/><span>倍</span></div></div><div class="form-field"><label for="tick">最小价格变动</label><div class="inline-unit"><input class="field-control" id="tick" type="number" value="0.1" min="0" step="any"/><span>USDT</span></div></div></div>
                 <div class="cost-total"><label for="combinedCost">预计综合单边成本</label><output id="combinedCost" for="fee slip">0.08%</output></div>
               </div></div></div>
             </div>
@@ -179,7 +182,7 @@
         </div>
       </section>
       <section class="panel history-panel" aria-label="历史回测结果">
-        <div class="panel-heading"><h2>历史回测结果</h2><span class="panel-sub">本机最近 5 次 · 点击加载</span></div>
+        <div class="panel-heading"><h2>历史回测结果</h2><select class="field-control" id="historySymbolFilter" aria-label="筛选历史回测合约"><option value="">全部合约</option></select></div>
         <div class="history-list" id="historyList"><div class="history-empty">暂无本地回测记录</div></div>
       </section>
       <section class="lower-grid" data-report hidden>

@@ -15,9 +15,6 @@ from ..order_sizing import (opening_limits,quantity_step,reference_price,preview
 from ..paper_margin import PaperMarginManagement
 from .store import ProtocolError
 
-SYMBOL='BITGET_USDT-FUTURES_BTCUSDT'
-
-
 class Workbench:
     def __init__(self,runtime):
         self.r=runtime
@@ -87,7 +84,11 @@ class Workbench:
             if len(self.previews)>=32:raise ProtocolError('预览过多，请稍后重试',429)
             self.previews[quote['token']]=manager
             return quote
-        if action=='data.overview':return self.r.jobs.overview()
+        if action=='data.overview':
+            symbol = request.get('symbol')
+            if symbol:
+                return self.r.jobs.overview(symbol)
+            return self.r.jobs.overview()
         raise ProtocolError('未知工作台查询',400)
 
     def form(self,ticket):
@@ -189,7 +190,19 @@ class Workbench:
             r.tick_at_by_symbol.clear()
             return '公共连接重建中；收到新鲜行情前暂停新增风险'
         if action=='job.start':
-            return '后台任务已创建：'+r.jobs.start(request.get('job',{}))
+            spec=request.get('job',{})
+            if isinstance(spec,dict) and spec.get('kind') in {'backtest','optimization'}:
+                raw = spec.get('symbol') or spec.get('vt_symbol') or 'BTCUSDT'
+                api_sym = api_symbol(str(raw).upper().removesuffix('.GLOBAL'))
+                instrument = r.gateway.instrument_specs.get(api_sym)
+                if instrument:
+                    fields = dict(quantity_step='quantityMultiplier', min_qty='minOrderQty',
+                                  min_notional='minOrderAmount', price_step='priceMultiplier')
+                    rules = {key: float(instrument[field]) for key, field in fields.items()
+                             if instrument.get(field) not in (None, '')}
+                    rules.update(spec.get('contract_spec') or {})
+                    spec = dict(spec, contract_spec=rules)
+            return '后台任务已创建：'+r.jobs.start(spec)
         if action=='job.cancel':
             return r.jobs.cancel(request.get('job_id'))
         raise ProtocolError('未知工作台操作',400)

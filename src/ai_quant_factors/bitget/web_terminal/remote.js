@@ -6,6 +6,8 @@ window.PaperRemote = (() => {
   const initialSymbol=new URLSearchParams(location.search).get('symbol')||null;
   let symbolRequestSeq=0,pendingSymbolTarget=null;
   let workbench,stream,reconciling=false;
+  let dialogFrame=null;
+  let managerSymbols=null,managerFallbackSymbol=null;
   let wholeSnapshot,paperAccount='SIM',pendingCreate;
   const SHARED_MARKET_FIELDS=['charts','bars','mini','ticker','tickers','asks','bids','symbols',
     'instrument_specs','templates','data_overview','archive_sync','market_connections'];
@@ -60,6 +62,7 @@ window.PaperRemote = (() => {
     if(status.dataset.stale!==value)status.dataset.stale=value;
   }
   const safe=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const shortSymbol=value=>String(value??'').replace(/^BITGET_USDT-FUTURES_/,'').replace(/\.GLOBAL$/,'');
   const announce=message=>{el('remoteMessage').textContent=message;};
   async function api(path,method='GET',body){
     if(path.startsWith('/v1/jobs/')&&!path.includes('?'))path+='?paper_account='+encodeURIComponent(snapshot?.account_id||'SIM');
@@ -80,7 +83,7 @@ window.PaperRemote = (() => {
   function stale(message){
     document.documentElement.dataset.connected='false';
     writeStatus(message,true);
-    document.querySelectorAll('[data-remote-action],#remoteCreate').forEach(b=>b.disabled=true);
+    if(el('remoteManager')?.open)renderManager(false);
     workbench?.lock();
   }
   function lockNative(){
@@ -89,42 +92,65 @@ window.PaperRemote = (() => {
   }
   function render(){
     if(!snapshot)return;
-    if(window.__deferMarketFrame?.(render))return;
-    const display={...snapshot,theme,period,bars:snapshot.charts?.[period]||[]};
-    if(typeof receive==='function'){
-      const projected=workbench?workbench.project(display):display;
-      receive(window.DesktopChart&&!window.DesktopChart.chartUpdates?JSON.stringify(projected):projected);
-    }
-    lockNative();
     const age=serverNow()-snapshot.generated_at;
     const transportReady=!!stream?.connected;
     const healthy=transportReady&&age<25&&snapshot.market_fresh;
+    const lostReadiness=!healthy&&document.documentElement.dataset.connected==='true';
+    const display={...snapshot,theme,period,bars:snapshot.charts?.[period]||[]};
+    if(typeof receive==='function'){
+      const projected=workbench?workbench.project(display):display;
+      receive(window.DesktopChart&&!window.DesktopChart.chartUpdates?JSON.stringify(projected):projected,healthy);
+    }
     writeStatus(transportReady?(snapshot.market_fresh?'已连接':'等待行情'):'WebSocket连接中断 · 正在重新连接',!healthy);
     if(!healthy)document.documentElement.dataset.connected='false';
-    const templates=snapshot.templates, options=templates.map(t=>t.class_name).join('|');
-    if(el('remoteTemplate').dataset.options!==options){
-      el('remoteTemplate').innerHTML=templates.map(t=>`<option value="${safe(t.class_name)}">${safe(t.title)}</option>`).join('');
-      el('remoteTemplate').dataset.options=options;parameters();
+    if(lostReadiness)lockControls();
+    if(dialogFrame==null&&(el('remoteManager')?.open||el('workbenchDialog')?.open)){
+      dialogFrame=requestAnimationFrame(()=>{
+        dialogFrame=null;
+        if(el('remoteManager')?.open)renderManager(document.documentElement.dataset.connected==='true');
+        workbench?.refreshDialog();
+      });
     }
+  }
+  function lockControls(){lockNative();workbench?.lock();}
+  function renderManager(healthy){
+    if(!snapshot||!el('remoteManager')?.open)return;
     const symbolSelect=el('remoteSymbol');
-    if(symbolSelect){
-      const syms=(Array.isArray(snapshot.symbols)&&snapshot.symbols.length?snapshot.symbols.map(item=>item.symbol):[snapshot.symbol||'BTCUSDT']).filter(Boolean);
+    let symbolOptionsChanged=false;
+    const catalog=Array.isArray(snapshot.symbols)&&snapshot.symbols.length?snapshot.symbols:null;
+    const fallbackSymbol=catalog?null:snapshot.symbol||'BTCUSDT';
+    if(symbolSelect&&(managerSymbols!==catalog||managerFallbackSymbol!==fallbackSymbol)){
+      managerSymbols=catalog;managerFallbackSymbol=fallbackSymbol;
+      const syms=(catalog?catalog.map(item=>item.symbol):[fallbackSymbol]).filter(Boolean);
       const symOptions=syms.join('|');
       if(symbolSelect.dataset.options!==symOptions){
         const prior=symbolSelect.value;
         symbolSelect.innerHTML=syms.map(sym=>`<option value="${safe(sym)}">${safe(sym)}</option>`).join('');
         symbolSelect.dataset.options=symOptions;
         symbolSelect.value=syms.includes(prior)?prior:(syms.includes(snapshot.symbol)?snapshot.symbol:(syms[0]||''));
+        symbolOptionsChanged=true;
       }
     }
-    const rows=snapshot.strategies;
+    const templates=snapshot.templates||[],options=templates.map(t=>t.class_name).join('|');
+    if(el('remoteTemplate').dataset.options!==options){
+      el('remoteTemplate').innerHTML=templates.map(t=>`<option value="${safe(t.class_name)}">${safe(t.title)}</option>`).join('');
+      el('remoteTemplate').dataset.options=options;parameters();
+    }else if(symbolOptionsChanged)updateContractRules();
+    const instances=snapshot.strategies;
+    const filter=el('remoteInstanceSymbol'),priorFilter=filter.value;
+    const symbols=[...new Set(instances.map(s=>shortSymbol(s.symbol)).filter(Boolean))].sort();
+    writeMarkup('remoteInstanceSymbol','<option value="">全部合约</option>'+
+      symbols.map(sym=>`<option value="${safe(sym)}">${safe(sym)}</option>`).join(''));
+    const symbolFilter=symbols.includes(priorFilter)?priorFilter:'';
+    if(filter.value!==symbolFilter)filter.value=symbolFilter;
+    const rows=symbolFilter?instances.filter(s=>shortSymbol(s.symbol)===symbolFilter):instances;
     if(!rows.some(s=>s.name===selected))selected=rows[0]?.name||'';
     writeMarkup('remoteInstances',rows.map(s=>{
-      const symShort=String(s.symbol||'').replace(/^BITGET_USDT-FUTURES_/,'').replace(/\.GLOBAL$/,'');
+      const symShort=shortSymbol(s.symbol);
       return `<button type="button" data-instance="${safe(s.name)}" class="${s.name===selected?'active':''}"><b>${safe(s.name)}</b><small>${safe(symShort?`${symShort} · ${s.state}`:s.state)}</small></button>`;
     }).join('')||'<p>尚无策略实例</p>');
     const s=rows.find(s=>s.name===selected);
-    writeText('remoteSelected',s?`${s.name} · ${s.state}`:'请选择或创建策略');
+    writeText('remoteSelected',s?[s.name,shortSymbol(s.symbol),s.state].filter(Boolean).join(' · '):'请选择或创建策略');
     writeText('remoteError',String(s?.error||''));
     document.querySelectorAll('[data-remote-action]').forEach(b=>{
       const a=b.dataset.remoteAction;
@@ -133,15 +159,33 @@ window.PaperRemote = (() => {
         (a==='pause'&&(!s.variables.trading||s.paused))||(a==='resume'&&(!s.paused||s.blocked))||
         (a==='stop'&&!s.variables.trading)||(a==='remove'&&s.variables.trading);
     });
-    el('remoteCreate').disabled=busy||!!pending||!healthy;
-    writeMarkup('remoteRecovery',snapshot.recovery_blocked&&!rows.some(s=>s.variables.trading)?
+    el('remoteCreate').disabled=busy||!!pending||!healthy||!templates.length;
+    if(el('editRemoteStrategy'))el('editRemoteStrategy').disabled=!healthy||busy||!!pending;
+    writeMarkup('remoteRecovery',snapshot.recovery_blocked&&!instances.some(s=>s.variables.trading)?
       snapshot.positions.map(p=>{const coin=String(p.symbol||'BTCUSDT').replace(/USDT$/i,'')||'BTC';return `<button type="button" data-recovery="${safe(p.id)}">恢复减仓：${safe(p.symbol||'BTCUSDT')} ${safe(p.side)} ${safe(p.qty)} ${safe(coin)}</button>`;}).join(''):'');
     document.querySelectorAll('[data-recovery]').forEach(b=>b.disabled=busy||!!pending||!healthy);
-    workbench?.lock();
   }
   function parameters(){
-    const t=snapshot?.templates.find(t=>t.class_name===el('remoteTemplate').value);
-    el('remoteParameters').innerHTML=Object.entries(t?.defaults||{}).map(([k,v])=>`<label>${safe(t.labels[k]||k)}<input data-param="${safe(k)}" ${typeof v==='boolean'?'type="checkbox"'+(v?' checked':''):typeof v==='number'?'type="number" step="any" value="'+v+'"':'value="'+safe(v)+'"'} ${k==='allow_live'?'disabled':''}></label>`).join('');
+    const t=snapshot?.templates?.find(t=>t.class_name===el('remoteTemplate').value);
+    el('remoteParameters').innerHTML=Object.entries(t?.defaults||{}).map(([k,v])=>`<label>${safe(t.labels?.[k]||k)}<input data-param="${safe(k)}" ${typeof v==='boolean'?'type="checkbox"'+(v?' checked':''):typeof v==='number'?'type="number" step="any" value="'+v+'"':'value="'+safe(v)+'"'} ${k==='allow_live'?'disabled':''}></label>`).join('');
+    updateContractRules();
+  }
+  function updateContractRules(){
+    const sym=el('remoteSymbol').value, spec=snapshot?.instrument_specs?.[sym];
+    const market=snapshot?.symbols?.find(row=>row.symbol===sym);
+    const step=Number(spec?.quantityMultiplier||market?.quantity_step)||0;
+    const priceStep=spec?.priceMultiplier||market?.price_step;
+    const last=Number(snapshot?.tickers?.[sym]?.last||market?.last)||0;
+    const minQty=Number(spec?.minOrderQty)||step;
+    const minNotional=Number(spec?.minOrderAmount)||0;
+    const minimum=Math.max(minQty,last>0?minNotional/last:0);
+    const roundUp=qty=>step>0?Number((Math.ceil(Number((qty/step).toPrecision(15)))*step).toPrecision(15)):qty;
+    writeText('remoteContractRules',minimum||priceStep?`最小下单量 ${minimum?roundUp(minimum):'—'} / 价格步长 ${priceStep||'—'}`:'');
+    const fixedSize=el('remoteParameters').querySelector('[data-param="fixed_size"]');
+    if(fixedSize&&!fixedSize.dataset.manual){
+      const initial=Number(fixedSize.defaultValue);
+      fixedSize.value=String(minimum?roundUp(Math.max(initial,minimum)):initial);
+    }
   }
   function savePending(value){pending=value;if(value)sessionStorage.setItem('paperPending',JSON.stringify(value));else sessionStorage.removeItem('paperPending');}
   function applySnapshot(next){
@@ -226,19 +270,36 @@ window.PaperRemote = (() => {
   }
   function start(){
     document.addEventListener('workbench:panel-visibility',lockNative);
+    document.addEventListener('workbench:controls-rendered',lockControls);
     document.documentElement.classList.add('remote-terminal');
     document.documentElement.dataset.theme=theme;
     document.querySelector('.topnav .spacer').insertAdjacentHTML('afterend','<span id="remoteStatus">连接 PAPER 后台…</span>');
     document.body.insertAdjacentHTML('beforeend',`<section id="remoteLogin" class="remote-overlay" hidden><form id="remoteLoginForm" class="remote-card"><h2>连接 PAPER 后台</h2><p>输入后台数据目录中 api_token 的访问口令。</p><input id="remoteToken" type="password" autocomplete="off" required aria-label="访问口令"><button type="submit">连接</button><p id="remoteLoginError"></p></form></section>
-      <dialog id="remoteManager"><header><h2>PAPER 策略托管</h2><button type="button" id="remoteDismiss">关闭</button></header><p id="remoteMessage">策略运行于独立后台，关闭本机窗口不会停止托管。</p><div class="remote-grid"><aside id="remoteInstances"></aside><section><h3 id="remoteSelected"></h3><div class="remote-actions">${[['init','初始化'],['start','启动'],['pause','暂停开仓'],['resume','恢复开仓'],['stop','安全停止'],['remove','移除']].map(([a,t])=>`<button type="button" data-remote-action="${a}">${t}</button>`).join('')}</div><p>暂停保留策略退出逻辑；安全停止要求仓位和委托均已清空。</p><pre id="remoteError"></pre><div id="remoteRecovery"></div><hr><h3>创建 PAPER 实例</h3><form id="remoteCreateForm"><label>策略模板<select id="remoteTemplate"></select></label><label>交易合约<select id="remoteSymbol"></select></label><label>实例名称<input id="remoteName" pattern="[A-Za-z0-9_\\-]{1,80}" required placeholder="paper_01"></label><div id="remoteParameters"></div><button id="remoteCreate" type="submit">创建实例</button></form></section></div></dialog>`);
+      <dialog id="remoteManager"><header><h2>PAPER 策略托管</h2><button type="button" id="remoteDismiss">关闭</button></header><p id="remoteMessage">策略运行于独立后台，关闭本机窗口不会停止托管。</p><div class="remote-grid"><aside><label>合约筛选<select id="remoteInstanceSymbol"><option value="">全部合约</option></select></label><div id="remoteInstances"></div></aside><section><h3 id="remoteSelected"></h3><div class="remote-actions">${[['init','初始化'],['start','启动'],['pause','暂停开仓'],['resume','恢复开仓'],['stop','安全停止'],['remove','移除']].map(([a,t])=>`<button type="button" data-remote-action="${a}">${t}</button>`).join('')}</div><p>暂停保留策略退出逻辑；安全停止要求仓位和委托均已清空。</p><pre id="remoteError"></pre><div id="remoteRecovery"></div><hr><h3>创建 PAPER 实例</h3><form id="remoteCreateForm"><label>策略模板<select id="remoteTemplate"></select></label><label>交易合约<select id="remoteSymbol" aria-describedby="remoteContractRules"></select></label><p id="remoteContractRules" role="status"></p><label>实例名称<input id="remoteName" pattern="[A-Za-z0-9_\\-]{1,80}" required placeholder="paper_01"></label><div id="remoteParameters"></div><button id="remoteCreate" type="submit">创建实例</button></form></section></div></dialog>`);
     el('strategyPanel').insertAdjacentHTML('afterbegin','<button type="button" id="remoteManage">管理 PAPER 策略</button>');
-    el('remoteManage').onclick=()=>window.RemoteDesktop?window.RemoteDesktop.open(JSON.stringify({action:'nav',page:'cta'})):el('remoteManager').showModal();
+    const refreshManager=()=>renderManager(document.documentElement.dataset.connected==='true');
+    const openManager=()=>{
+      el('remoteManager').showModal();
+      document.dispatchEvent(new Event('workbench:page-opened'));
+      if(snapshot){refreshManager();updateContractRules();}
+      else document.querySelectorAll('[data-remote-action],#remoteCreate,#editRemoteStrategy').forEach(b=>b.disabled=true);
+    };
+    el('remoteManage').onclick=()=>{
+      const nav={action:'nav',page:'cta'};
+      if(workbench?.command(nav))return;
+      if(window.RemoteDesktop)window.RemoteDesktop.open(JSON.stringify({...nav,view:'PAPER',symbol:snapshot?.symbol||'BTCUSDT'}));
+      else openManager();
+    };
     el('remoteDismiss').onclick=()=>el('remoteManager').close();
     el('remoteTemplate').onchange=parameters;
-    el('remoteInstances').onclick=e=>{const b=e.target.closest('[data-instance]');if(b){selected=b.dataset.instance;render();}};
+    el('remoteSymbol').onchange=updateContractRules;
+    el('remoteInstanceSymbol').onchange=refreshManager;
+    el('remoteParameters').oninput=e=>{if(e.target.dataset.param==='fixed_size')e.target.dataset.manual='1';};
+    el('remoteInstances').onclick=e=>{const b=e.target.closest('[data-instance]');if(b){selected=b.dataset.instance;refreshManager();}};
     document.querySelectorAll('[data-remote-action]').forEach(b=>b.onclick=()=>issue('strategy.'+b.dataset.remoteAction));
     el('remoteRecovery').onclick=e=>{const b=e.target.closest('[data-recovery]');if(b)issue('recovery.close',{position_id:b.dataset.recovery});};
-    el('remoteCreateForm').onsubmit=e=>{e.preventDefault();const t=snapshot.templates.find(t=>t.class_name===el('remoteTemplate').value),params={};
+    el('remoteCreateForm').onsubmit=e=>{e.preventDefault();const t=snapshot?.templates?.find(t=>t.class_name===el('remoteTemplate').value),params={};
+      if(!t)return;
       document.querySelectorAll('[data-param]').forEach(input=>{const k=input.dataset.param,d=t.defaults[k];params[k]=typeof d==='boolean'?input.checked:typeof d==='number'?Number(input.value):input.value;});
       issue('strategy.create',{strategy_id:el('remoteName').value,class_name:t.class_name,symbol:el('remoteSymbol')?.value||snapshot.symbol,parameters:params});};
     el('remoteLoginForm').onsubmit=async e=>{
@@ -271,7 +332,7 @@ window.PaperRemote = (() => {
         if(typeof switchChartPeriod!=='function'||window.DesktopChart&&!window.DesktopChart.chartUpdates)render();
         else switchChartPeriod(period,snapshot?.charts?.[period]||[]);
       }
-      else if(data.action==='nav'&&data.page==='cta')el('remoteManager').showModal();
+      else if(data.action==='nav'&&data.page==='cta')openManager();
       else if(data.action==='new_chart')window.open(location.pathname+'?view=chart'+(snapshot?.symbol?'&symbol='+encodeURIComponent(snapshot.symbol):''),'_blank');
       else toast('远程 PAPER 阶段仅开放行情、账户查看和策略托管控制');
     }};

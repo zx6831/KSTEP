@@ -9,6 +9,7 @@ from contextlib import closing
 from .file_lock import exclusive_file_lock
 from .gateway import api_symbol
 from .local_history import MINUTE,checked_stop,pack_rows,read_archive
+from .market_storage import local_sync_archive
 
 
 class BitgetHistorySource:
@@ -30,6 +31,21 @@ class BitgetHistorySource:
             if self._now<MINUTE:raise ValueError('Bitget服务器时间无效')
             self._checked=time.monotonic();return self._now//MINUTE*MINUTE
         finally:market.close()
+    def first_trade_minute(self, stop=None):
+        from .history import CATEGORY
+
+        checked_stop(stop)
+        market = self.market()
+        try:
+            rows = market.get('/api/v3/market/instruments', {'category': CATEGORY, 'symbol': self.symbol})
+        finally:
+            market.close()
+        checked_stop(stop)
+        for row in rows:
+            if isinstance(row, dict) and row.get('symbol') == self.symbol:
+                launched = int(row.get('launchTime') or 0)
+                return launched // MINUTE * MINUTE if launched > 0 else None
+        return None
     def fetch(self,start,end,stop=None):
         from .history import fetch_history
         checked_stop(stop)
@@ -58,12 +74,16 @@ def bootstrap_local(cache,*,stop=None,output=lambda text:None):
     """Merge existing local archives into research without overwriting any cached row."""
     inserted=0
     sym=getattr(cache,'symbol','BTCUSDT')
-    for seed in cache.seed_paths:
+    if cache.seed_suppressed():
+        return inserted
+    for seed in dict.fromkeys(Path(path).resolve() for path in (*cache.seed_paths, local_sync_archive(sym))):
         seed=Path(seed).resolve()
         if not seed.is_file() or seed==cache.path:continue
         read_archive(seed,0,MINUTE,symbol=sym)  # Check archive identity and schema.
         checked_stop(stop)
         with exclusive_file_lock(cache.path.with_suffix('.sync.lock')):
+            if cache.seed_suppressed():
+                return inserted
             with closing(sqlite3.connect(cache.path.as_uri(),uri=True,timeout=15)) as db:
                 db.execute('ATTACH DATABASE ? AS archive',(seed.as_uri()+'?mode=ro',))
                 db.set_progress_handler(lambda:1 if stop is not None and stop.is_set() else 0,10000)
@@ -90,16 +110,32 @@ def bootstrap_local(cache,*,stop=None,output=lambda text:None):
     if not cache.overview()[2]:output('本机尚无公共行情。点击“同步最新K线”获取最近7天数据，或导入个人CSV。')
     return inserted
 
-def sync_latest(cache,*,source=None,stop=None,output=lambda text:None,progress=lambda value:None):
+def sync_latest(cache, *, source=None, stop=None, output=lambda text:None, progress=lambda value:None,
+                lookback_days: int | None = None, start_ms: int | None = None):
     """Repair all missing minutes in the local span and its overdue tail, in durable pages."""
-    source=source or BitgetHistorySource(symbol=getattr(cache,'symbol','BTCUSDT'))
-    bootstrap_local(cache,stop=stop,output=output)
+    if lookback_days is not None and (type(lookback_days) is not int or lookback_days <= 0):
+        raise ValueError('历史回补天数必须为正整数')
+    if start_ms is not None and (type(start_ms) is not int or start_ms < 0 or start_ms % MINUTE):
+        raise ValueError('历史起点必须按分钟对齐')
+    sym = cache.symbol
+    source = source or BitgetHistorySource(symbol=sym)
+    bootstrap_local(cache, stop=stop, output=output)
     end=source.closed_end(stop)
-    first,last,count=cache.overview()
-    start=first if count else end-7*1440*MINUTE
-    if start>=end:raise ValueError('本地历史起点晚于Bitget已收盘时间，请检查数据集')
     inserted=0
     with exclusive_file_lock(cache.path.with_suffix('.sync.lock')):
+        first, _, count = cache.overview()
+        requested = start_ms
+        if requested is None and (lookback_days is not None or not count):
+            requested = max(0, end - (lookback_days or 7) * 1440 * MINUTE)
+            launch = getattr(source, 'first_trade_minute', None)
+            if launch and (not count or requested < first):
+                listed = launch(stop)
+                if listed is not None and listed > requested:
+                    output('所选窗口早于合约上线时间，从上线分钟开始回补。')
+                    requested = listed
+        if (requested is not None and requested >= end) or (count and first >= end):
+            raise ValueError('本地历史起点晚于Bitget已收盘时间，请检查数据集')
+        start = first if requested is None else min(first, requested) if count else requested
         gaps=cache.missing(start,end);total=sum((b-a)//MINUTE for a,b in gaps)
         output(f'检查完成：缺少 {total:,} 根已收盘分钟线，共 {len(gaps)} 段')
         for a,b in gaps:
@@ -107,12 +143,13 @@ def sync_latest(cache,*,source=None,stop=None,output=lambda text:None,progress=l
                 checked_stop(stop);right=min(b,a+100*MINUTE)
                 packet=source.fetch(a,right,stop)
                 cache._commit(packet,a,right);inserted+=(right-a)//MINUTE
-                progress(dict(done=inserted,total=total,percent=round(inserted/total*100)))
+                progress(dict(symbol=sym,done=inserted,total=total,percent=round(inserted/total*100)))
                 output(f'已补齐 {inserted:,} / {total:,} 根K线')
                 a=right
                 if stop is not None:stop.wait(.08);checked_stop(stop)
                 else:time.sleep(.08)
         remaining=cache.missing(start,end)
         if remaining:raise ValueError('同步后仍存在缺口；已完成批次已保存，请重试')
-    progress(dict(done=inserted,total=total,percent=100))
-    return dict(inserted=inserted,remaining_gaps=len(remaining),end_ms=end,count=cache.overview()[2],source='Bitget公共行情')
+    progress(dict(symbol=sym,done=inserted,total=total,percent=100))
+    return dict(symbol=sym,inserted=inserted,remaining_gaps=len(remaining),end_ms=end,
+                count=cache.overview()[2],source='Bitget公共行情')

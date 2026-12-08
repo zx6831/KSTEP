@@ -26,6 +26,7 @@ def test_hosted_history_worker_accepts_cancellation_and_updates_native_database(
         assert finished.wait(5)
         assert notices[-1].state=='success',notices[-1].message
         assert notices[-1].report is report
+        assert notices[-1].report.database_bars==3
         assert [c[0] for c in calls]==['archive','database']
         assert calls[0][1]['stop_event'] is calls[1][1]['stop_event']
         assert calls[0][1]['archive_path']==calls[1][1]['path']==tmp_path/'archive/public_candles.sqlite'
@@ -38,3 +39,23 @@ def test_hosted_history_worker_accepts_cancellation_and_updates_native_database(
     import pytest
     with pytest.raises(SyncCancelled):sync_public_history(tmp_path,stop_event=stopped)
     assert len(calls)==2
+
+
+def test_multi_symbol_sync_reports_success_and_failure(monkeypatch, tmp_path):
+    from ai_quant_factors.bitget.cache_sync import SyncReport
+    from ai_quant_factors.bitget.server import history_sync
+
+    def sync(root, *, stop_event, symbol):
+        if symbol == 'BTCUSDT':
+            raise OSError('temporary error')
+        return SyncReport(0, 60_000, 1, 1, database_bars=2)
+
+    monkeypatch.setattr(history_sync, 'sync_public_history', sync)
+    report = history_sync.sync_public_histories(
+        tmp_path, lambda: ['BTCUSDT', 'ethusdt', 'ETHUSDT'], stop_event=threading.Event(),
+    )
+    assert report.database_bars == 2
+    assert report.by_symbol['BTCUSDT']['error'] == 'temporary error'
+    assert report.by_symbol['ETHUSDT'] == dict(
+        status='ok', inserted=1, database_bars=2, gap_ranges=1, end_ms=60_000, error=None,
+    )

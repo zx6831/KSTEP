@@ -337,8 +337,10 @@ class AccountHub:
                 data.setdefault('tickers', {})
                 data.setdefault('symbols', [])
                 data.setdefault('form', {'enabled': False})
-                for field in ('marks', 'asks', 'bids', 'bars', 'mini', 'jobs', 'data_overview'):
+                for field in ('marks', 'asks', 'bids', 'bars', 'mini', 'jobs'):
                     data.setdefault(field, [])
+                if not isinstance(data.get('data_overview'), dict):
+                    data['data_overview'] = {}
                 data.setdefault('route', 'PAPER')
                 data.setdefault('guard', ['PAPER', account_id])
                 available = availability[account_id]
@@ -508,7 +510,7 @@ class AccountHub:
                                 runtime_state='UNAVAILABLE', symbol=snap.get('symbol'), symbols=list(snap.get('symbols', [])),
                                 tickers={}, strategies=[], templates=[], positions=[], orders=[], fills=[], logs=[],
                                 account={}, positionsKnown=False, charts={}, ticker={}, form={'symbol': snap.get('symbol'), 'enabled': False},
-                                marks=[], asks=[], bids=[], bars=[], mini=[], jobs=[], data_overview=[],
+                                marks=[], asks=[], bids=[], bars=[], mini=[], jobs=[], data_overview={},
                                 route='PAPER', guard=['PAPER', aid],
                             )
                             continue
@@ -530,7 +532,7 @@ class AccountHub:
                                 runtime_state='UNAVAILABLE', symbol=snap.get('symbol'), symbols=list(snap.get('symbols', [])),
                                 tickers={}, strategies=[], templates=[], positions=[], orders=[], fills=[], logs=[],
                                 account={}, positionsKnown=False, charts={}, ticker={}, form={'symbol': snap.get('symbol'), 'enabled': False},
-                                marks=[], asks=[], bids=[], bars=[], mini=[], jobs=[], data_overview=[],
+                                marks=[], asks=[], bids=[], bars=[], mini=[], jobs=[], data_overview={},
                                 route='PAPER', guard=['PAPER', aid],
                             )
                     _deduplicate_market_fields(snap, snaps, shared_catalog=dedup_symbols)

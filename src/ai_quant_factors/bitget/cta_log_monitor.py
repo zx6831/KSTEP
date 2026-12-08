@@ -7,7 +7,8 @@ from vnpy.trader.ui import QtCore, QtGui, QtWidgets
 from vnpy_ctastrategy.ui.widget import LogMonitor
 
 from .cta_log_history import EVENT_CTA_LOG_HISTORY, log_identity
-from .cta_presentation import cta_tokens
+from .cta_presentation import cta_numeric_font, cta_tokens
+from .strategy_catalog import normalized_strategy_symbol
 
 
 class CtaHistoryLogMonitor(LogMonitor):
@@ -24,8 +25,10 @@ class CtaHistoryLogMonitor(LogMonitor):
         self.context = 0
         self.local_sequence = 0
         self.before = None
+        self._snapshot_cursor = None
         self._filter_query = ""
         self._filter_strategy = ""
+        self._filter_symbol = ""
         self._visible_count = 0
         self._newest_time = None
         super().__init__(main_engine, event_engine)
@@ -55,10 +58,20 @@ class CtaHistoryLogMonitor(LogMonitor):
         if theme:
             theme.changed.connect(self._recolor_rows)
 
-    def set_view_filter(self, query: str = "", strategy: str = "") -> None:
-        """Client-side display filter only; preserves underlying rowCount and query behavior."""
-        self._filter_query = query.strip().casefold()
-        self._filter_strategy = strategy.strip()
+    def set_view_filter(self, query: str = "", strategy: str = "", symbol: str = "") -> None:
+        text = query.strip().casefold()
+        scope = strategy.strip(), normalized_strategy_symbol(symbol)
+        previous_scope = self._filter_strategy, self._filter_symbol
+        if text == self._filter_query and scope == previous_scope:
+            return
+        self._filter_query = text
+        if scope != previous_scope:
+            self._filter_strategy, self._filter_symbol = scope
+            self.context += 1
+            self.before = None
+            self.has_loaded = False
+            if hasattr(self, 'history_status'):
+                self.history_status.clear()
         self._apply_view_filter()
 
     def _apply_view_filter(self, inserted=None) -> None:
@@ -73,7 +86,8 @@ class CtaHistoryLogMonitor(LogMonitor):
             msg = msg_item.text() if msg_item else ""
             stamp = time_item.text() if time_item else ""
             hidden = False
-            if prefix and not msg.startswith(prefix):
+            symbol = msg_item.data(QtCore.Qt.ItemDataRole.UserRole) if msg_item else None
+            if (prefix and not msg.startswith(prefix)) or (self._filter_symbol and symbol != self._filter_symbol):
                 hidden = True
             if not hidden and q and q not in f"{stamp} {msg}".casefold():
                 hidden = True
@@ -85,7 +99,7 @@ class CtaHistoryLogMonitor(LogMonitor):
 
     def _recolor_rows(self, *_, inserted=None):
         t = cta_tokens()
-        mono = QtGui.QFont("Consolas", 10)
+        mono = cta_numeric_font(10)
         for row in range(self.rowCount() if inserted is None else inserted):
             t_item = self.item(row, 0)
             m_item = self.item(row, 1)
@@ -101,7 +115,7 @@ class CtaHistoryLogMonitor(LogMonitor):
                 else:
                     m_item.setForeground(QtGui.QColor(t["text"]))
 
-    def apply_history(self, packet):
+    def apply_history(self, packet, *, paged=False):
         if hasattr(packet, 'data'):
             packet = packet.data
         if packet.get('error') and hasattr(self, 'history_status'):
@@ -112,10 +126,16 @@ class CtaHistoryLogMonitor(LogMonitor):
             self.has_loaded = False
             self.seen.clear()
             self.before = None
+            self._snapshot_cursor = None
             self.clear_visible()
+        incoming = packet.get('logs', [])
+        if not paged:
+            cursors = [row['cursor'] for row in incoming if row.get('cursor')]
+            if cursors:
+                self._snapshot_cursor = min(cursors, key=lambda cursor: (cursor['time'], cursor['sequence']))
         rebuild = reset or self.rowCount() == 0
         changed = {}
-        for row in packet.get('logs', []):
+        for row in incoming:
             identity = log_identity(row)
             if identity not in self.seen or identity in self.rows and self.rows[identity] != row:
                 if not rebuild:
@@ -151,12 +171,18 @@ class CtaHistoryLogMonitor(LogMonitor):
             row = rows[identity]
             message = row.get('message', '')
             strategy = row.get('strategy')
-            if strategy and not message.startswith('[' + strategy + ']'):
-                message = '[' + strategy + '] ' + message
+            prefix = f'[{strategy}]' if strategy else ''
+            symbol = normalized_strategy_symbol(row.get('symbol'))
+            if prefix:
+                message = message.removeprefix(prefix).lstrip()
+            tags = ' '.join(filter(None, (prefix, f'[{symbol}]' if symbol else '')))
+            if tags:
+                message = f'{tags} {message}'
             log = LogData(msg=message, gateway_name=row.get('source', ''))
             log.time = self._time(row['time'])
             super().insert_new_row(log)
             self.item(0, 0).setText(log.time.strftime('%Y-%m-%d %H:%M:%S'))
+            self.item(0, 1).setData(QtCore.Qt.ItemDataRole.UserRole, symbol)
             self.item(0, 1).setToolTip(row.get('source', '') + '\n' + message)
             self._newest_time = log.time
         self._recolor_rows(inserted=inserted)
@@ -180,8 +206,9 @@ class CtaHistoryLogMonitor(LogMonitor):
     def load_older(self):
         if self.loading or not hasattr(self.cta, 'load_log_history'):
             return
-        cursors = [r for r in self.rows.values() if r.get('cursor')]
-        before = min(cursors, key=lambda r: (r['cursor']['time'], r['cursor']['sequence']))['cursor'] if cursors else self.before
+        scope = {key: value for key, value in (
+            ('strategy', self._filter_strategy), ('symbol', self._filter_symbol)) if value}
+        before = self.before or self._snapshot_cursor
         self.loading = True
         context = self.context
         self.history_button.setEnabled(False)
@@ -191,7 +218,7 @@ class CtaHistoryLogMonitor(LogMonitor):
 
         def work():
             try:
-                packet = self.cta.load_log_history(before)
+                packet = self.cta.load_log_history(before, **scope)
             except Exception as exc:
                 packet = dict(error=str(exc))
             self.signal_page.emit((context, packet))
@@ -209,6 +236,6 @@ class CtaHistoryLogMonitor(LogMonitor):
             self.history_status.setText('历史日志读取失败：' + packet['error'])
             return
         self.has_loaded = True
-        self.before = packet.get('next_cursor')
-        self.apply_history(packet)
+        self.before = packet.get('next_cursor') or self.before
+        self.apply_history(packet, paged=True)
         self.history_status.setText('可继续读取更早记录' if packet.get('has_more') else '已加载现有历史日志')

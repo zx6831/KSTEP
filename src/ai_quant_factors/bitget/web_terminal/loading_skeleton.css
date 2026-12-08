@@ -130,6 +130,7 @@ html[data-theme="dark"] {
 .sk-nav-ic { width: 14px; height: 14px; border-radius: 4px; }
 .sk-nav-lb { width: 42px; height: 11px; border-radius: 4px; }
 .sk-nav-lb--wide { width: 58px; }
+.sk-nav-settings,
 .sk-nav-theme { width: 34px; height: 34px; }
 .sk-nav-pill { width: 108px; height: 32px; }
 
@@ -364,6 +365,7 @@ html[data-theme="dark"] {
 
 html[data-page="chart-only"] .sk-brand-group,
 html[data-page="chart-only"] .sk-nav-group,
+html[data-page="chart-only"] .sk-nav-settings,
 html[data-page="chart-only"] .terminal-skeleton-workspace { display: none; }
 
 html[data-page="chart-only"] .sk-chart-title { display: block; width: 116px; height: 16px; }

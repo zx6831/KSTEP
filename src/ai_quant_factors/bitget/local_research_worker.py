@@ -42,6 +42,16 @@ def isolate_execution():
     for cls in (MainEngine,BaseGateway,CtaEngine):cls.__init__=forbidden
 
 
+def add_research_strategy(engine, strategy, settings, spec):
+    engine.contract_spec = dict(spec.get('contract_spec') or {})
+    engine.add_strategy(strategy, settings)
+    instance = getattr(engine, 'strategy', None)
+    apply_spec = getattr(instance, '_apply_contract_spec', None)
+    # V13 applies the engine's rules when it creates its runtime.
+    if engine.contract_spec and callable(apply_spec) and getattr(instance, 'runtime', True) is not None:
+        apply_spec(engine.contract_spec)
+
+
 def initialization_plan(spec,strategy):
     """Discover actual load_bar requests in an isolated, frozen-code process."""
     from vnpy_ctastrategy.backtesting import BacktestingEngine
@@ -60,7 +70,7 @@ def initialization_plan(spec,strategy):
     settings=dict(spec['parameters'])
     candidates=spec.get('optimization',{}).get('parameters',{}).get('warmup_days',[])
     if candidates:settings['warmup_days']=max(candidates)
-    engine.add_strategy(strategy,settings)
+    add_research_strategy(engine, strategy, settings, spec)
     engine.strategy.on_init()
     return requests
 
@@ -98,7 +108,7 @@ def backtest(spec,bars,strategy,output,history=None):
         log(f'策略初始化预热：{days}天 / {len(rows):,}根{interval.value}，全部早于回测开始，不计入成交和收益')
         return native(rows,interval)
     engine.load_bar=load
-    engine.add_strategy(strategy,spec['parameters'])
+    add_research_strategy(engine, strategy, spec['parameters'], spec)
     bars=[r for r in bars if start<=int(r['time']*1000)<end]
     conversion_started=time.perf_counter()
     engine.history_data=native(bars,Interval(spec['interval']))

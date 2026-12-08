@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 import json
+import math
 from typing import Callable
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from .cta_presentation import cta_icon, cta_tokens
+from .cta_presentation import cta_icon, cta_numeric_font, cta_tokens
 from .secondary_theme import identify
 from .strategy_catalog import parameter_help
 
@@ -16,6 +17,13 @@ def repolish(widget: QtWidgets.QWidget) -> None:
     style = widget.style()
     style.unpolish(widget)
     style.polish(widget)
+
+
+def format_price(value) -> str:
+    if value is None or not math.isfinite(value):
+        return "—"
+    decimals = max(4, 3 - math.floor(math.log10(abs(value)))) if value else 4
+    return f"{value:,.{decimals}f}".rstrip("0").rstrip(".")
 
 
 def _format_bool(value: bool) -> str:
@@ -41,8 +49,8 @@ def _format_value(value) -> str:
 
 # Friendly Chinese titles for common vn.py & Bitget CTA runtime variables
 VARIABLE_LABELS: dict[str, str] = {
-    'core1_qty': '第一主仓 BTC',
-    'core2_qty': '第二主仓 BTC',
+    'core1_qty': '第一主仓',
+    'core2_qty': '第二主仓',
     'second_used': '本周期第二主仓已使用',
     'rejected_core2': '第二主仓未达下单门槛次数',
     "inited": "已初始化",
@@ -172,8 +180,8 @@ class MetricCard(QtWidgets.QFrame):
         self.setMinimumHeight(96)
 
         layout = QtWidgets.QVBoxLayout(self)
-        layout.setContentsMargins(20, 16, 20, 16)
-        layout.setSpacing(6)
+        layout.setContentsMargins(16, 12, 16, 12)
+        layout.setSpacing(4)
 
         self.title_label = QtWidgets.QLabel(title)
         self.title_label.setProperty("secondaryMuted", True)
@@ -345,8 +353,8 @@ class StrategyParamView(QtWidgets.QWidget):
         self.stack.setCurrentWidget(self.table if items else self.empty)
         self.table.setRowCount(len(items))
 
-        mono = QtGui.QFont("Consolas", 10)
-        num_font = QtGui.QFont("Bahnschrift", 11)
+        mono = cta_numeric_font(10)
+        num_font = cta_numeric_font(11)
         num_font.setWeight(QtGui.QFont.Weight.DemiBold)
         bold = QtGui.QFont("Microsoft YaHei UI", 9)
         bold.setWeight(QtGui.QFont.Weight.DemiBold)
@@ -477,8 +485,8 @@ class StrategyVariableView(QtWidgets.QWidget):
         self.stack.setCurrentWidget(self.table if items else self.empty)
         self.table.setRowCount(len(items))
 
-        mono = QtGui.QFont("Consolas", 10)
-        val_font = QtGui.QFont("Bahnschrift", 10)
+        mono = cta_numeric_font(10)
+        val_font = cta_numeric_font(10)
         val_font.setWeight(QtGui.QFont.Weight.DemiBold)
         bold = QtGui.QFont("Microsoft YaHei UI", 9)
         bold.setWeight(QtGui.QFont.Weight.DemiBold)
@@ -535,7 +543,7 @@ _OVERVIEW_GROUPS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
         "托管与执行权限",
         "shield",
-        ("托管状态", "下单权限", "下单账户", "当前持仓", "目标持仓 (BTC)", "资金来源", "绑定路由"),
+        ("托管状态", "下单权限", "下单账户", "当前持仓", "目标持仓", "资金来源", "绑定路由"),
     ),
     (
         "信号与成交统计",

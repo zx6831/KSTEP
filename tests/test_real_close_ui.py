@@ -19,8 +19,10 @@ def test_real_close_buttons_route_to_confirm_and_selected_quote(terminal,side,ki
     adapter = Path(__file__).resolve().parents[1] / 'src/ai_quant_factors/bitget/web_terminal/desktop_dialogs.js'
     js(adapter.read_text(encoding='utf-8'))
     p=dict(id='selected',symbol='BTCUSDT',category='USDT-FUTURES',mode='isolated',side=side,qty=.002,available=.001,leverage=2)
-    data=dict(server_id='s',engine_epoch='e',marks=[],strategies=[],form={},positions=[],orders=[],fills=[],logs=[],
-        real_account=dict(status='READY',received_at=time.time(),account_id='fake',account=dict(available=0),
+    now=time.time()
+    data=dict(server_id='s',engine_epoch='e',generated_at=now,symbol='BTCUSDT',ticker={'last': 60000},
+        marks=[],strategies=[],form={},positions=[],orders=[],fills=[],logs=[],
+        real_account=dict(status='READY',received_at=now,account_id='fake',account=dict(available=0),
             positions=[p],orders=[],fills=[],logs=[],settings=dict(holdMode='hedge_mode'),manual_trading=dict(enabled=True)))
     js('model='+json.dumps(data)+''';window.__calls=[];window.__uiErrors=[];window.addEventListener('error',e=>window.__uiErrors.push(e.message));
       if(!document.getElementById('remoteManage'))document.getElementById('remoteManager').insertAdjacentHTML('beforeend','<button id="remoteManage"></button>');

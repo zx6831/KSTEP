@@ -1,13 +1,15 @@
+"""Recover closed minute gaps durably, independently of chart lifetime."""
+
+from dataclasses import dataclass, field
+import os
+from pathlib import Path
+import threading
+
 from .market_storage import (
     data_root,
     local_sync_archive,
     local_sync_bars,
 )
-"""Recover closed minute gaps durably, independently of chart lifetime."""
-from dataclasses import dataclass
-import os
-from pathlib import Path
-import threading
 
 from .file_lock import exclusive_file_lock
 from .gateway import api_symbol
@@ -24,6 +26,8 @@ class SyncReport:
     gap_ranges: int
     database_bars: int = 0
     repaired_start_ms: int | None = None
+    symbol: str = "BTCUSDT"
+    by_symbol: dict = field(default_factory=dict, hash=False)
 
 
 @dataclass(frozen=True)
@@ -81,12 +85,10 @@ def resolve_sync_targets(*, archive_path=None, cache_root=None, symbol=None):
     shared_dir = data_root().resolve()
     if archive_path is not None:
         path = Path(archive_path)
-    elif sym != "BTCUSDT":
-        raise ValueError("非 BTCUSDT 同步必须显式指定独立归档路径，禁止直接修改公共下载目录")
-    elif has_active_env_archive():
+    elif sym == "BTCUSDT" and has_active_env_archive():
         path = Path(os.environ["BITGET_ARCHIVE"])
     else:
-        path = local_sync_archive("BTCUSDT")
+        path = local_sync_archive(sym)
     if path.resolve().is_relative_to(shared_dir):
         raise ValueError("禁止直接写入共享公共下载目录，请显式指定独立归档路径")
 
@@ -192,9 +194,9 @@ def sync_closed_candles(*, archive_path=None, cache_root=None,
                 archive.set_meta("sync_checked_start_ms", start)
                 archive.set_meta("sync_checked_end_ms", end)
             _check_stop(stop_event)
-            if symbol == "BTCUSDT" or cache_root is not None:
-                build_cache(source=path, root=root, stop_event=stop_event, symbol=symbol)
-            return SyncReport(start, end, inserted, len(gaps),repaired_start_ms=min((left for left,_ in gaps),default=None))
+            build_cache(source=path, root=root, stop_event=stop_event, symbol=symbol)
+            return SyncReport(start, end, inserted, len(gaps), symbol=symbol,
+                              repaired_start_ms=min((left for left, _ in gaps), default=None))
         finally:
             if archive is not None:
                 archive.close()

@@ -7,19 +7,17 @@ from .real_operations import probe_authorization
 
 NAME='real_minute_order_probe'
 CLASS='RealMinuteOrderProbe'
-DEFAULTS=dict(max_leverage=10,buy_limit_price='1',sell_limit_price='80000',max_notional_usdt='10')
+DEFAULTS=dict(symbol='BTCUSDT',max_leverage=10,buy_limit_price='1',sell_limit_price='80000',max_notional_usdt='10')
 RUNNING={'running','stopping'}
 TERMINAL={'cancelled','filled','rejected','expired','prepared'}
 
 
 def parameters(values):
     raw=dict(values or {})
-    raw_sym=raw.pop('symbol', None)
     result=dict(DEFAULTS,**raw)
     if set(result)!=set(DEFAULTS):raise ValueError('测试参数含未知字段')
-    if raw_sym is not None:
-        from ..gateway import api_symbol
-        result['symbol']=api_symbol(str(raw_sym).removesuffix('.GLOBAL'))
+    from ..gateway import api_symbol
+    result['symbol']=api_symbol(str(result['symbol']).upper().removesuffix('.GLOBAL'))
     count=result['max_leverage']
     if isinstance(count,bool) or int(count)!=float(count) or not 1<=int(count)<=10:raise ValueError('测试杠杆范围为1至10倍')
     result['max_leverage']=int(count)
@@ -73,7 +71,7 @@ class RealMinuteOrderProbe:
             if self.state.get('run_id'):self.db.execute('INSERT OR REPLACE INTO runs VALUES(?,?)',(self.state['run_id'],doc))
     def _event(self,kind,**values):
         with self.lock:
-            data=dict(time=self.clock(),monotonic_ns=time.monotonic_ns(),kind=kind,index=self.state.get('index',0),strategy=NAME,**values)
+            data=dict(time=self.clock(),monotonic_ns=time.monotonic_ns(),kind=kind,index=self.state.get('index',0),strategy=NAME,symbol=self._probe_symbol(),**values)
             cursor=self.db.execute('INSERT INTO events(run_id,document) VALUES(?,?)',(self.state.get('run_id'),json.dumps(data,ensure_ascii=False,allow_nan=False)))
             return dict(data,event_id=cursor.lastrowid,run_id=self.state.get('run_id'))
     def records(self,after=0,limit=200,run_id=None):
@@ -108,10 +106,10 @@ class RealMinuteOrderProbe:
             last_action=d.get('message',''),live_bar_count=d.get('bar_count',0),last_bar_time=d.get('last_boundary',0),
             order_count=d.get('order_count',0),trade_count=d.get('trade_count',0),rejected_count=d.get('rejected_count',0),current_step=d.get('index',0),total_steps=2*d['parameters']['max_leverage'],
             last_reason=d.get('error',''),run_id=d.get('run_id') or '',bound_gateway_name='BITGET',status=status)
-        row=dict(name=NAME,className=CLASS,symbol=f'{native_symbol(sym)}.GLOBAL',route='BITGET',state=status,parameters=d['parameters'],variables=variables,
+        row=dict(name=NAME,className=CLASS,symbol=f'{native_symbol(sym)}.GLOBAL',route='BITGET',state=status,parameters=dict(d['parameters'], symbol=sym),variables=variables,
             blocked=variables['execution_blocked'],version=d.get('updated_at',0),error=d.get('error',''),paused=False,initializing=False)
         unit=sym.removesuffix('USDT') or 'UNIT'
-        template=dict(class_name=CLASS,title='实盘 · 分钟挂撤单测试',defaults=dict(DEFAULTS),labels=dict(max_leverage='最大杠杆倍数',buy_limit_price=f'开多限价 USDT/{unit}',sell_limit_price=f'开空限价 USDT/{unit}',max_notional_usdt='单笔名义额上限 USDT'))
+        template=dict(class_name=CLASS,title='实盘 · 分钟挂撤单测试',defaults=dict(DEFAULTS),labels=dict(symbol='交易合约',max_leverage='最大杠杆倍数',buy_limit_price=f'开多限价 USDT/{unit}',sell_limit_price=f'开空限价 USDT/{unit}',max_notional_usdt='单笔名义额上限 USDT'))
         return dict(state=d,strategies=[row],templates=[template],events=records,leader=self.leader)
     @staticmethod
     def _boundary(s,now):

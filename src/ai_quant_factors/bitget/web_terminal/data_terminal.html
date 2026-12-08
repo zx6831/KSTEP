@@ -6,7 +6,7 @@
   <meta name="page-type" content="software" />
   <meta name="site-kind" content="software" />
   <meta name="theme-color" content="#131820" />
-  <meta name="description" content="BTCUSDT 本机研究行情数据管理工作台" />
+  <meta name="description" content="Bitget USDT 永续合约本机行情数据管理工作台" />
   <title>数据管理 · 本机研究工作台</title>
   <script>try{var p=new URLSearchParams(location.search).get('theme'),t=(p==='light'||p==='dark')?p:window.ctaTheme;if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch(e){}</script>
   <link rel="stylesheet" href="loading_skeleton.css" />
@@ -45,7 +45,7 @@
         <div class="eyebrow">MARKET DATA ARCHIVE · BITGET USDT-FUTURES</div>
         <div class="title-row">
           <h1>数据管理</h1>
-          <select id="contractSelect" class="contract-pill" aria-label="选择交易对"><option value="BTCUSDT">BTCUSDT · 永续</option></select>
+          <select id="contractSelect" class="contract-pill" aria-label="选择交易对"></select>
           <span class="tz-pill">北京时间 UTC+8</span>
         </div>
       </div>
@@ -54,14 +54,12 @@
           <svg class="icon" aria-hidden="true"><use href="#ic-refresh"/></svg>
           <span id="refreshBtnText">刷新本地</span>
         </button>
-        <button type="button" class="btn btn-outline" id="importBtn">
-          <svg class="icon" aria-hidden="true"><use href="#ic-upload"/></svg>
-          <span>导入 CSV</span>
-        </button>
         <button type="button" class="btn btn-primary" id="syncBtn">
           <svg class="icon" aria-hidden="true"><use href="#ic-sync"/></svg>
           <span>同步最新</span>
         </button>
+        <button type="button" class="btn btn-outline" id="batchSyncBtn">批量同步</button>
+        <button type="button" class="btn btn-primary" id="openAddModalBtn">+ 添加币种</button>
       </div>
     </header>
 
@@ -72,11 +70,6 @@
           <svg class="icon icon-sm" aria-hidden="true"><use href="#ic-database"/></svg>
           <span class="source-tab-label">本地公共行情</span>
           <span class="source-tag" id="sourceTag0">可同步</span>
-        </button>
-        <button type="button" class="source-tab" role="tab" data-mode="1" aria-selected="false" id="sourceTab1">
-          <svg class="icon icon-sm" aria-hidden="true"><use href="#ic-file"/></svg>
-          <span class="source-tab-label">个人 CSV</span>
-          <span class="source-tag" id="sourceTag1">独立库</span>
         </button>
         <button type="button" class="source-tab" role="tab" data-mode="2" aria-selected="false" id="sourceTab2">
           <svg class="icon icon-sm" aria-hidden="true"><use href="#ic-server"/></svg>
@@ -94,6 +87,7 @@
     <section class="sync-banner" id="syncBanner" aria-label="同步进度" hidden>
       <div class="sync-banner-main">
         <div class="sync-banner-top">
+          <span class="sync-position mono" id="syncPosition"></span>
           <span class="sync-banner-title" id="syncBannerTitle">正在从 Bitget 公共行情补齐分钟线</span>
           <span class="sync-banner-pct mono" id="syncBannerPct">0%</span>
         </div>
@@ -106,6 +100,28 @@
         <svg class="icon icon-sm" aria-hidden="true"><use href="#ic-x"/></svg>
         <span>取消同步</span>
       </button>
+    </section>
+
+    <section class="panel datasets-panel" aria-labelledby="datasetsTitle" data-enter>
+      <div class="datasets-heading">
+        <h2 id="datasetsTitle">多币种数据集总览</h2>
+        <span class="dataset-badge mono" id="datasetCount"></span>
+      </div>
+      <div class="table-wrapper datasets-scroll">
+        <table class="datasets-table" aria-label="本地及自选合约数据集">
+          <thead>
+            <tr>
+              <th scope="col">合约</th>
+              <th scope="col">1m K 线数</th>
+              <th scope="col">时间范围（UTC+8）</th>
+              <th scope="col">缺口</th>
+              <th scope="col">同步状态</th>
+              <th scope="col" class="actions-col">操作</th>
+            </tr>
+          </thead>
+          <tbody id="datasetsBody"></tbody>
+        </table>
+      </div>
     </section>
 
     <!-- 4-Card Summary Strip -->
@@ -200,7 +216,7 @@
       <div class="empty-state" id="inventoryEmpty" hidden>
         <svg class="empty-icon" aria-hidden="true"><use href="#ic-database"/></svg>
         <div class="empty-title" id="inventoryEmptyTitle">当前来源暂无行情数据</div>
-        <div class="empty-desc" id="inventoryEmptyDesc">点击“同步最新”从 Bitget 公共行情获取最近历史，或导入个人 CSV。</div>
+        <div class="empty-desc" id="inventoryEmptyDesc">点击“同步最新”从 Bitget 公共行情获取最近历史。</div>
         <div class="empty-actions" id="inventoryEmptyActions"></div>
       </div>
     </section>
@@ -221,7 +237,7 @@
         </div>
 
         <div class="detail-tools" id="previewTools">
-          <span class="context-chip mono" id="previewContextChip">BTCUSDT / 1m · 最近 0 根</span>
+          <span class="context-chip mono" id="previewContextChip">1m · 最近 0 根</span>
           <div class="search-box">
             <svg class="icon icon-xs" aria-hidden="true"><use href="#ic-search"/></svg>
             <input type="search" id="candleSearch" placeholder="按时间筛选（如 2026-11-16）" aria-label="按时间筛选 K 线" />
@@ -236,7 +252,7 @@
           <svg class="icon" aria-hidden="true"><use href="#ic-lock"/></svg>
           <div>
             <strong>服务器概况为只读统计视图</strong>
-            <p>仅展示服务端数据库总览与最新时间（已换算北京时间），不下载历史 K 线明细，也不支持导入、导出或删除。如需查看明细或运行回测，请切换至“本地公共行情”。</p>
+            <p>仅展示服务端数据库总览与最新时间（已换算北京时间），不下载历史 K 线明细，也不支持导出或删除。如需查看明细或运行回测，请切换至“本地公共行情”。</p>
           </div>
         </div>
 
@@ -282,7 +298,7 @@
       <!-- Logs Panel -->
       <div class="tab-pane" id="paneLogs" role="tabpanel" aria-labelledby="tabLogsBtn" hidden>
         <div class="logs-toolbar">
-          <span class="logs-hint">记录本次会话内的本地刷新、CSV 导入、服务器概况查询与 Bitget 增量同步日志。</span>
+          <span class="logs-hint">记录本次会话内的本地刷新、服务器概况查询与 Bitget 增量同步日志。</span>
           <button type="button" class="filter-btn" id="clearLogsBtn">清空显示</button>
         </div>
         <div class="logs-console mono" id="logsConsole" role="log" aria-live="polite"></div>
@@ -290,11 +306,47 @@
     </section>
 
     <footer class="fineprint">
-      <span><strong>说明</strong> · 本地公共行情与个人 CSV 独立存储；1h 周期由连续 60 根 1m 实时派生，删除 1m 将同时清空派生 1h。</span>
+      <span><strong>说明</strong> · 本地公共行情按合约独立存储；1h 周期由连续 60 根 1m 实时派生，删除 1m 将同时清空派生 1h。</span>
       <span class="version" id="bridgeModeLabel">BITGET DATA WORKSPACE</span>
     </footer>
   </main>
 </div>
+
+<dialog class="modal-card symbol-modal" id="addModal" aria-labelledby="addModalTitle">
+  <div class="modal-head">
+    <h3 id="addModalTitle">添加币种 · Bitget USDT-FUTURES</h3>
+    <button type="button" class="icon-btn" id="closeAddModalBtn" aria-label="关闭弹窗">
+      <svg class="icon icon-sm" aria-hidden="true"><use href="#ic-x"/></svg>
+    </button>
+  </div>
+  <div class="symbol-modal-body">
+    <div class="search-box" id="symbolSearchBox">
+      <svg class="icon icon-xs" aria-hidden="true"><use href="#ic-search"/></svg>
+      <input type="search" id="symbolSearchInput" placeholder="搜索合约代码" aria-label="搜索合约代码" />
+    </div>
+    <div class="picker-filters">
+      <div class="picker-segments" id="scopeFilter" role="group" aria-label="合约范围">
+        <button type="button" data-scope="all" aria-pressed="true">全部</button>
+        <button type="button" data-scope="favorite" aria-pressed="false">自选</button>
+      </div>
+      <div class="picker-segments" id="lookbackFilter" role="group" aria-label="历史回溯天数">
+        <button type="button" data-days="7" aria-pressed="false">7天</button>
+        <button type="button" data-days="30" aria-pressed="true">30天</button>
+        <button type="button" data-days="90" aria-pressed="false">90天</button>
+        <button type="button" data-days="180" aria-pressed="false">180天</button>
+        <button type="button" data-days="365" aria-pressed="false">365天</button>
+      </div>
+    </div>
+    <div class="symbol-picker" id="symbolPickerList" aria-label="可添加合约"></div>
+  </div>
+  <div class="symbol-modal-foot">
+    <span class="panel-sub mono" id="modalSelectionInfo"></span>
+    <div class="row-actions">
+      <button type="button" class="btn btn-outline btn-sm" id="cancelAddModalBtn">取消</button>
+      <button type="button" class="btn btn-primary btn-sm" id="confirmAddModalBtn">添加并同步</button>
+    </div>
+  </div>
+</dialog>
 
 <!-- Row Action Popover Menu (for 1m delete) -->
 <div class="action-menu" id="actionMenu" role="menu" hidden>

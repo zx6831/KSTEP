@@ -50,7 +50,9 @@ class Supervisor:
                 "opener=urllib.request.build_opener(urllib.request.ProxyHandler({}));"
                 f"r=opener.open('http://127.0.0.1:{port}/health/live',timeout=6);"
                 "assert r.status==200")
-        result = self.connector.ssh([profile['ssh_alias'], 'python3 -c ' + shlex.quote(code)])
+        target_args = (self.connector.ssh_target_args(profile['ssh_alias'], **self.connector.ssh_options_from_profile(profile))
+                       if hasattr(self.connector, 'ssh_target_args') else [profile['ssh_alias']])
+        result = self.connector.ssh([*target_args, 'python3 -c ' + shlex.quote(code)])
         return result.returncode == 0
 
     def step(self):
@@ -68,14 +70,20 @@ class Supervisor:
         cf_host = profile.get('cf_host')
         if transport not in {'ssh', 'cloudflared'} or (transport == 'cloudflared' and not cf_host):
             raise ValueError('Unverified tunnel transport')
+        ssh_opts = (self.connector.ssh_options_from_profile(profile)
+                    if hasattr(self.connector, 'ssh_options_from_profile') else {})
         transport_options = {'transport': transport, 'cf_host': cf_host} if cf_host else {}
+        if ssh_opts:
+            transport_options['ssh_options'] = ssh_opts
 
         record_path = state / 'tunnel.json'
         record = _tunnel_record(record_path)
         process = self.connector.owned_tunnel(record, alias, port, remote)
+        record_ssh_opts = (self.connector.ssh_options_from_profile(record)
+                           if hasattr(self.connector, 'ssh_options_from_profile') else {})
         matching = (process is not None and record.get('transport_mode', 'ssh') == transport
                     and record.get('cf_host') == cf_host and record.get('server_id', identity) == identity
-                    and record.get('remote_port', remote) == remote)
+                    and record.get('remote_port', remote) == remote and record_ssh_opts == ssh_opts)
         if matching:
             if self.health(profile):
                 self.failures = 0

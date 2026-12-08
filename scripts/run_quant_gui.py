@@ -54,7 +54,43 @@ def client_entry_port(root):
     return port
 
 
-def remote_identity(alias):
+def ssh_options_from_profile(profile):
+    if not isinstance(profile, dict):
+        return {}
+    options = {}
+    for key in ('server_host', 'ssh_user', 'ssh_key_path'):
+        value = str(profile.get(key) or '').strip()
+        if value:
+            options[key] = value
+    raw_port = profile.get('ssh_port')
+    if raw_port is not None and str(raw_port).strip():
+        try:
+            port = int(raw_port)
+            if 1 <= port <= 65535 and (port != 22 or 'server_host' in options):
+                options['ssh_port'] = port
+        except (TypeError, ValueError):
+            pass
+    return options
+
+
+def ssh_target_args(alias, *, server_host=None, ssh_user=None, ssh_port=None, ssh_key_path=None):
+    args = []
+    key_path = str(ssh_key_path or '').strip()
+    if key_path:
+        args.extend(['-i', str(Path(key_path).expanduser()), '-o', 'IdentitiesOnly=yes'])
+    host = str(server_host or '').strip()
+    if host:
+        if ssh_port is not None and int(ssh_port) != 22:
+            args.extend(['-p', str(int(ssh_port))])
+        user = str(ssh_user or '').strip()
+        target = f'{user}@{host}' if user else host
+    else:
+        target = alias
+    args.append(target)
+    return args
+
+
+def remote_identity(alias, *, ssh_options=None):
     # The SSH response stays in memory; no credential is a CLI argument or log.
     code="import json,pathlib,urllib.request\n"+inspect.getsource(client_entry_port)+"""
 token=pathlib.Path('/var/lib/quant-paper/api_token').read_text().strip()
@@ -63,7 +99,8 @@ request=urllib.request.Request('http://127.0.0.1:'+str(port)+'/v1/snapshot',head
 with urllib.request.urlopen(request,timeout=8) as response:data=json.load(response)
 print(json.dumps(dict(token=token,server_id=data['server_id'],remote_port=port)))
 """
-    result=ssh([alias,'python3 -c '+shlex.quote(code)])
+    target_args = ssh_target_args(alias, **(ssh_options or {}))
+    result=ssh([*target_args,'python3 -c '+shlex.quote(code)])
     if result.returncode:raise RuntimeError('SSH连接或服务器状态读取失败：'+result.stderr.strip())
     data=json.loads(result.stdout)
     if not data.get('token') or not data.get('server_id'):raise RuntimeError('服务器身份信息不完整')
@@ -101,8 +138,9 @@ def owned_tunnel(record,alias,port,remote_port=None):
             return None
         destination=remote_port if remote_port is not None else record.get('remote_port',8765)
         forward=f'127.0.0.1:{port}:127.0.0.1:{destination}'
+        expected_target = ssh_target_args(alias, **ssh_options_from_profile(record))[-1]
         valid=(process.name().lower() in {'ssh','ssh.exe'} and abs(process.create_time()-record['created_at'])<.1
-            and forward in args and args[-1]==alias)
+            and forward in args and args[-1]==expected_target)
         return process if valid else None
     except (psutil.Error,KeyError,TypeError,OverflowError):return None
 
@@ -119,12 +157,13 @@ def tunnel_lock():
     return exclusive_file_lock(STATE/'tunnel-control.lock')
 
 
-def ensure_tunnel(alias, port, server_id, remote_port=8765, *, transport='ssh', cf_host=None):
+def ensure_tunnel(alias, port, server_id, remote_port=8765, *, transport='ssh', cf_host=None, ssh_options=None):
     with tunnel_lock():
-        return _ensure_tunnel(alias, port, server_id, remote_port, transport=transport, cf_host=cf_host)
+        return _ensure_tunnel(alias, port, server_id, remote_port, transport=transport, cf_host=cf_host, ssh_options=ssh_options)
 
 
-def _ensure_tunnel(alias, port, server_id, remote_port=8765, *, transport='ssh', cf_host=None):
+def _ensure_tunnel(alias, port, server_id, remote_port=8765, *, transport='ssh', cf_host=None, ssh_options=None):
+    ssh_opts = ssh_options_from_profile(ssh_options)
     if transport == 'cloudflared':
         if not cf_host:
             raise RuntimeError('cloudflared需要--cf-host或QUANT_CF_HOST')
@@ -136,7 +175,7 @@ def _ensure_tunnel(alias, port, server_id, remote_port=8765, *, transport='ssh',
         command=['ssh','-N','-T','-o','BatchMode=yes','-o','ConnectTimeout=12',
             '-o','Compression=no','-o','ExitOnForwardFailure=yes','-o','TCPKeepAlive=yes',
             '-o','ServerAliveInterval=10','-o','ServerAliveCountMax=6',
-            '-L',f'127.0.0.1:{port}:127.0.0.1:{remote_port}',alias]
+            '-L',f'127.0.0.1:{port}:127.0.0.1:{remote_port}',*ssh_target_args(alias, **ssh_opts)]
     else:
         raise ValueError(f'未知隧道传输方式：{transport}')
 
@@ -144,7 +183,8 @@ def _ensure_tunnel(alias, port, server_id, remote_port=8765, *, transport='ssh',
     record = _read_json_object(path)
     previous=owned_tunnel(record,alias,port)
     if previous and (record.get('server_id') != server_id or record.get('remote_port', 8765) != remote_port
-                     or record.get('transport_mode', 'ssh') != transport or record.get('cf_host') != cf_host):
+                     or record.get('transport_mode', 'ssh') != transport or record.get('cf_host') != cf_host
+                     or ssh_options_from_profile(record) != ssh_opts):
         previous.terminate();previous.wait(timeout=5);previous=None
     name = 'SSH' if transport == 'ssh' else 'cloudflared'
     listener_error = f'转发端口的监听进程与已记录{name}隧道不一致'
@@ -162,6 +202,7 @@ def _ensure_tunnel(alias, port, server_id, remote_port=8765, *, transport='ssh',
                 remote_port=remote_port,server_id=server_id,transport_mode=transport)
     if cf_host:
         record['cf_host'] = cf_host
+    record.update(ssh_opts)
     path.write_text(json.dumps(record,indent=2),encoding='utf-8')
     deadline=time.monotonic()+20
     while time.monotonic()<deadline:
@@ -190,7 +231,7 @@ def ensure_supervisor():
     return child.pid
 
 
-def _verified_live_tunnel(alias, port, url, profile, token, *, transport, cf_host):
+def _verified_live_tunnel(alias, port, url, profile, token, *, transport, cf_host, ssh_options=None):
     if not token:
         return None
 
@@ -202,7 +243,8 @@ def _verified_live_tunnel(alias, port, url, profile, token, *, transport, cf_hos
             or not isinstance(server_id, str) or not server_id
             or type(remote_port) is not int or not 1024 <= remote_port <= 65535
             or record.get('server_id') != server_id or record.get('remote_port', 8765) != remote_port
-            or record.get('transport_mode', 'ssh') != transport or record.get('cf_host') != cf_host):
+            or record.get('transport_mode', 'ssh') != transport or record.get('cf_host') != cf_host
+            or ssh_options_from_profile(record) != ssh_options_from_profile(ssh_options)):
         return None
 
     process = owned_tunnel(record, alias, port, remote_port)
@@ -247,10 +289,21 @@ def connect(alias='quant', port=18765, *, transport='auto', cf_host=None):
     # Keep the tunnel and profile in step while a transport change is verified.
     with tunnel_lock():
         saved_profile = _read_json_object(profile_path)
+        ssh_opts = ssh_options_from_profile(saved_profile)
         cf_host = cf_host or os.environ.get('QUANT_CF_HOST') or saved_profile.get('cf_host') or None
         effective_transport = transport
+        transport_pref = saved_profile.get('transport_preference')
         if transport == 'auto':
-            effective_transport = 'cloudflared' if cf_host and resolve_cloudflared_bin() else 'ssh'
+            if transport_pref == 'ssh':
+                effective_transport = 'ssh'
+            elif transport_pref == 'cloudflared':
+                if not cf_host:
+                    raise RuntimeError('cloudflared需要--cf-host或QUANT_CF_HOST')
+                if not resolve_cloudflared_bin():
+                    raise RuntimeError('找不到cloudflared，请安装后重试或选择--transport ssh')
+                effective_transport = 'cloudflared'
+            else:
+                effective_transport = 'cloudflared' if cf_host and resolve_cloudflared_bin() else 'ssh'
         elif transport == 'cloudflared':
             if not cf_host:
                 raise RuntimeError('cloudflared需要--cf-host或QUANT_CF_HOST')
@@ -262,7 +315,7 @@ def connect(alias='quant', port=18765, *, transport='auto', cf_host=None):
         except (OSError, ValueError):
             token = ''
         process = _verified_live_tunnel(alias, port, url, saved_profile, token,
-                                        transport=effective_transport, cf_host=cf_host)
+                                        transport=effective_transport, cf_host=cf_host, ssh_options=ssh_opts)
         if process is not None:
             profile = saved_profile.copy()
             message = (f"quant已连接（复用隧道）：本机{port} → 服务器{profile['remote_port']}，"
@@ -276,11 +329,13 @@ def connect(alias='quant', port=18765, *, transport='auto', cf_host=None):
                                   and isinstance(server_id, str) and server_id
                                   and type(remote_port) is int and 1024 <= remote_port <= 65535)
             if not use_saved_identity:
-                identity = remote_identity(alias)
+                identity = remote_identity(alias, ssh_options=ssh_opts) if ssh_opts else remote_identity(alias)
                 server_id, token = identity['server_id'], identity['token']
                 remote_port = identity.get('remote_port', 8765)
-            pid = _ensure_tunnel(alias, port, server_id, remote_port,
-                                 transport=effective_transport, cf_host=cf_host)
+            tunnel_kwargs = dict(transport=effective_transport, cf_host=cf_host)
+            if ssh_opts:
+                tunnel_kwargs['ssh_options'] = ssh_opts
+            pid = _ensure_tunnel(alias, port, server_id, remote_port, **tunnel_kwargs)
             snapshot = _verified_snapshot(url, token, server_id)
             if not use_saved_identity:
                 temporary = STATE / 'api_token.tmp'
@@ -290,10 +345,13 @@ def connect(alias='quant', port=18765, *, transport='auto', cf_host=None):
                 temporary.replace(token_path)
             profile = dict(backend='quant', ssh_alias=alias, local_port=port, remote_port=remote_port,
                            url=url, server_id=server_id, data_root=str(STATE), transport='websocket')
+            profile.update(ssh_opts)
             message = (f"quant已连接：本机{port} → 服务器{remote_port}；"
                        f"PAPER状态{snapshot['runtime_state']}，隧道PID{pid}")
 
         profile['transport_mode'] = effective_transport
+        if transport_pref in ('auto', 'ssh', 'cloudflared'):
+            profile['transport_preference'] = transport_pref
         if cf_host:
             profile['cf_host'] = cf_host
         if profile != saved_profile:

@@ -1,6 +1,8 @@
+import json
 import sqlite3
 from contextlib import closing
 from datetime import datetime, timezone
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -107,8 +109,8 @@ def test_replay_pages_use_frozen_source_and_complete_utc_buckets(tmp_path):
     write_minutes(snapshot, current, current + 240 * MINUTE, 100, omit=(gap,))
     write_minutes(personal, current - 240 * MINUTE, current + 480 * MINUTE, 200)
     write_minutes(public, current - 240 * MINUTE, current + 480 * MINUTE, 999)
-    engine = SimpleNamespace(root=tmp_path, personal_cache=SimpleNamespace(path=personal),
-                             server_cache=SimpleNamespace(path=public))
+    engine = SimpleNamespace(root=tmp_path, personal_cache=SimpleNamespace(path=personal, symbol="BTCUSDT"),
+                             server_cache=SimpleNamespace(path=public, symbol="BTCUSDT"))
     result = {"research_manifest": {"parameters": {"vt_symbol": CONTRACT, "interval": "1h"},
               "data": {"dataset_id": "personal-csv", "start_ms": current, "end_ms": current + 240 * MINUTE}}}
     history = ReplayHistory(engine, "one", result)
@@ -152,3 +154,23 @@ def test_saved_higher_resolution_limit_when_snapshot_and_minute_source_are_missi
     assert history.page(trade, "15m", 0)["candles"] == []
     assert len(history.page(trade, "1h", 0)["candles"]) == 4
     assert history.page(trade, "4h", 0)["candles"] == [[start, 100, 105, 99, 104, 10]]
+
+
+def test_replay_emits_altcoin_symbol_and_refuses_foreign_fallback_cache(tmp_path):
+    job = tmp_path / "jobs" / "altcoin"
+    job.mkdir(parents=True)
+    (job / "request.json").write_text(json.dumps({"spec": {"symbol": "XRPUSDT", "pricetick": "0.00001"}}),
+                                     encoding="utf-8")
+    result = {"research_manifest": {"parameters": {"vt_symbol": "BITGET_USDT-FUTURES_XRPUSDT.GLOBAL"},
+                                    "data": {"dataset_id": "public-local-history"}}}
+    engine = SimpleNamespace(root=tmp_path, server_cache=SimpleNamespace(symbol="BTCUSDT"))
+    history = ReplayHistory(engine, "altcoin", result)
+    trade = {"entry": {"time_ms": 0}, "exit": {"time_ms": MINUTE}}
+    details = history.details(trade)
+    assert details["symbol"] == "XRPUSDT"
+    assert details["contract"] == "BITGET_USDT-FUTURES_XRPUSDT.GLOBAL"
+    assert details["pricetick"] == 0.00001
+    assert history.cache is None
+
+    script = Path(__file__).resolve().parents[1] / "src/ai_quant_factors/bitget/web_terminal/backtest_replay.js"
+    assert "'BTCUSDT 永续'" not in script.read_text(encoding="utf-8")

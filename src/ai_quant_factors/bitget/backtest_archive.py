@@ -9,7 +9,58 @@ from pathlib import Path
 
 DATASET_FILE = "dataset.sqlite"
 HISTORY_LIMIT = 5
+CATALOG_SCHEMA = 2
 _BAD_ARCHIVE = (OSError, ValueError, TypeError, KeyError, RuntimeError)
+
+
+def normalized_symbol(*values, default=""):
+    from .gateway import api_symbol
+
+    for value in values:
+        if isinstance(value, str):
+            try:
+                return api_symbol(value.strip().upper().removesuffix(".GLOBAL").removesuffix(".USDT-FUTURES"))
+            except ValueError:
+                continue
+    return default
+
+
+def saved_pricetick(*specs):
+    for spec in specs:
+        contract_spec = spec.get("contract_spec") or {}
+        if not isinstance(contract_spec, dict):
+            contract_spec = {}
+        for value in (spec.get("pricetick"), contract_spec.get("price_step"), contract_spec.get("priceMultiplier")):
+            try:
+                tick = float(value)
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if isfinite(tick) and tick > 0:
+                return tick
+    return None
+
+
+def instrument_spec(snapshot, symbol, market=None):
+    if market is None:
+        market = next((row for row in snapshot.get("symbols") or ()
+                       if isinstance(row, dict) and normalized_symbol(row.get("symbol")) == symbol), {})
+    specs = snapshot.get("instrument_specs") or {}
+    spec = specs.get(symbol) or {}
+    values = {}
+    for key, alias in (("price_step", "priceMultiplier"), ("quantity_step", "quantityMultiplier"),
+                       ("min_qty", "minOrderQty"), ("min_notional", "minOrderAmount")):
+        for row in (spec, market):
+            for field in (key, alias):
+                try:
+                    value = float(row.get(field))
+                except (TypeError, ValueError, OverflowError):
+                    continue
+                if isfinite(value) and (value > 0 or (key == "min_notional" and value == 0)):
+                    values[key] = value
+                    break
+            if key in values:
+                break
+    return values
 
 
 def _read_mapping(path):
@@ -33,6 +84,12 @@ class BacktestArchive:
             raise ValueError("本地结果路径无效")
         return folder
 
+    def request_spec(self, job):
+        spec = _read_mapping(self._folder(job) / "request.json").get("spec")
+        if not isinstance(spec, dict):
+            raise ValueError("本地存档缺少有效的回测参数")
+        return spec
+
     def _metadata(self, job, *, required):
         folder = self._folder(job)
         request_path = folder / "request.json"
@@ -47,7 +104,8 @@ class BacktestArchive:
             raise ValueError("本地回测未成功")
         if not required and not request_path.exists():
             return None
-        spec = _read_mapping(request_path).get("spec")
+        request = _read_mapping(request_path)
+        spec = request.get("spec")
         if not isinstance(spec, dict) or spec.get("kind") != "backtest":
             raise ValueError("存档不属于本地回测")
         if not required:
@@ -55,7 +113,16 @@ class BacktestArchive:
         finished = float(state["finished_at"])
         if not isfinite(finished):
             raise ValueError("本地回测缺少有效完成时间")
-        return dict(job_id=job, finished_at=finished,
+        manifest = request.get("manifest") or {}
+        if not isinstance(manifest, dict):
+            raise ValueError("本地存档缺少有效的研究清单")
+        data = manifest.get("data") or {}
+        parameters = manifest.get("parameters") or {}
+        if not isinstance(data, dict) or not isinstance(parameters, dict):
+            raise ValueError("本地存档缺少有效的研究参数或数据记录")
+        symbol = normalized_symbol(spec.get("vt_symbol"), spec.get("symbol"),
+                                   parameters.get("vt_symbol"), parameters.get("symbol"), data.get("contract"))
+        return dict(job_id=job, finished_at=finished, symbol=symbol,
                     strategy=spec.get("class_name", ""), interval=spec.get("interval", ""),
                     start=str(spec.get("start", ""))[:10], end=str(spec.get("end", ""))[:10])
 
@@ -84,6 +151,13 @@ class BacktestArchive:
                 result = self._result(item["job_id"])
             except _BAD_ARCHIVE:
                 continue
+            if not item["symbol"]:
+                manifest = result["research_manifest"]
+                spec = manifest["parameters"]
+                data = manifest.get("data")
+                item["symbol"] = normalized_symbol(spec.get("vt_symbol"), spec.get("symbol"),
+                                                   data.get("contract") if isinstance(data, dict) else None,
+                                                   default="BTCUSDT")
             yield item, result
             accepted += 1
             if accepted == HISTORY_LIMIT:
@@ -104,12 +178,19 @@ class BacktestArchive:
             versions.append((folder.name,fields))
         return hashlib.sha256(json.dumps(versions,separators=(',',':')).encode()).hexdigest()
 
+    def _matches_catalog_item(self, item):
+        metadata = self._metadata(item["job_id"], required=True)
+        if not metadata["symbol"]:
+            # The signature already covers the result used to recover legacy symbols.
+            metadata["symbol"] = normalized_symbol(item.get("symbol"))
+        return bool(metadata["symbol"]) and metadata == item
+
     def _cached_catalog(self,signature):
         try:
             saved=_read_mapping(self.root/'.history-catalog.json');items=saved['items']
-            if (saved.get('schema')==1 and saved.get('signature')==signature and
+            if (saved.get('schema')==CATALOG_SCHEMA and saved.get('signature')==signature and
                     isinstance(items,list) and len(items)<=HISTORY_LIMIT and
-                    all(self._metadata(item['job_id'],required=True)==item for item in items)):
+                    all(self._matches_catalog_item(item) for item in items)):
                 return items
         except _BAD_ARCHIVE:pass
         return None
@@ -127,7 +208,7 @@ class BacktestArchive:
         if self._catalog_signature()==signature:
             temporary=self.root/('.history-catalog-'+uuid.uuid4().hex+'.tmp')
             try:
-                temporary.write_text(json.dumps(dict(schema=1,signature=signature,items=items),ensure_ascii=False),encoding='utf-8')
+                temporary.write_text(json.dumps(dict(schema=CATALOG_SCHEMA,signature=signature,items=items),ensure_ascii=False),encoding='utf-8')
                 os.replace(temporary,path)
             except OSError:pass
             finally:temporary.unlink(missing_ok=True)

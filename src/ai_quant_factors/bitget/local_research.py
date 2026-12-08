@@ -6,12 +6,14 @@ import json
 import math
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import threading
 import time
 import uuid
-from copy import deepcopy
+from contextlib import closing
+from copy import copy, deepcopy
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -20,6 +22,7 @@ from types import SimpleNamespace
 from .backtest_archive import DATASET_FILE, BacktestArchive
 from .gateway import api_symbol, native_symbol
 from .local_history import MINUTE, PROJECT, Cancelled, HistoryCache, checked_stop, pack_rows, stamp
+from .market_storage import _clean_symbols, _research_symbols
 from .remote_client import RemoteBacktester, bar_objects, native_wait
 
 
@@ -69,7 +72,7 @@ def kill_worker(child):
 
 class LocalBacktester(RemoteBacktester):
     local_research=True
-    def __init__(self,events,root,source=None,project=PROJECT):
+    def __init__(self,events,root,source=None,project=PROJECT,*,load_catalog=True):
         # Base result converters contain no execution logic; use only a local event sink.
         super().__init__(SimpleNamespace(events=events))
         self.root=Path(root).resolve();self.root.mkdir(parents=True,exist_ok=True)
@@ -83,8 +86,9 @@ class LocalBacktester(RemoteBacktester):
         self.personal_cache=self.get_cache('BTCUSDT',personal=True)
         self.cache=self.server_cache
         self.stop_event=threading.Event();self.child=None;self._guard=threading.Lock()
-        self.catalog={};self.progress_callbacks=[];self.latest_progress={};self.state='idle';self.event_records=[]
-        self.reload_strategy_class()
+        self.catalog={};self._catalog_loaded=False;self.progress_callbacks=[];self.latest_progress={};self.state='idle';self.event_records=[]
+        if load_catalog:
+            self.reload_strategy_class()
 
     def _source_for(self, sym: str):
         base = self._base_source
@@ -93,10 +97,9 @@ class LocalBacktester(RemoteBacktester):
             return BitgetHistorySource(symbol=sym)
         if getattr(base, 'symbol', None) in (None, sym):
             return base
-        try:
-            return type(base)(symbol=sym)
-        except Exception:
-            return OfflineSource()
+        source = copy(base)
+        source.symbol = sym
+        return source
 
     def get_cache(self, symbol='BTCUSDT', *, personal=False):
         raw = str(symbol or 'BTCUSDT')
@@ -148,7 +151,7 @@ class LocalBacktester(RemoteBacktester):
                 creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         finally:log.close()
 
-    @native_wait
+    @native_wait(progress=False)
     def reload_strategy_class(self):
         if self.thread and self.thread.is_alive():raise RuntimeError('请先等待或取消当前本地研究任务，再重载策略')
         folder=self._folder()
@@ -161,15 +164,20 @@ class LocalBacktester(RemoteBacktester):
             raise RuntimeError('本地策略加载失败：'+state.get('error',(folder/'worker.log').read_text(encoding='utf-8')[-1000:]))
         result=json.loads((folder/'result.json').read_text(encoding='utf-8'))
         self.catalog={r['class_name']:r for r in result['templates']}
+        self._catalog_loaded=True
         self.write_log('本地策略类已重新加载；不会更新服务器运行中的策略')
+
+    def _ensure_catalog(self):
+        if not self._catalog_loaded:
+            self.reload_strategy_class()
 
     def init_engine(self):pass
     def select_dataset(self,personal=False):
         if self.thread and self.thread.is_alive():raise RuntimeError('运行中的研究已冻结数据，请完成或取消后切换数据集')
         self.cache=self.personal_cache if personal else self.server_cache
-    def get_strategy_class_names(self):return list(self.catalog)
-    def get_default_setting(self,name):return deepcopy(self.catalog[name]['defaults'])
-    def get_strategy_class_file(self,name):return self.catalog[name]['file']
+    def get_strategy_class_names(self):self._ensure_catalog();return list(self.catalog)
+    def get_default_setting(self,name):self._ensure_catalog();return deepcopy(self.catalog[name]['defaults'])
+    def get_strategy_class_file(self,name):self._ensure_catalog();return self.catalog[name]['file']
 
     def _progress(self,message,phase='sync',progress=None):
         item=dict(job_id=self.job_id,seq=len(self.event_records)+1,time=time.time(),phase=phase,message=message,progress=progress)
@@ -185,6 +193,21 @@ class LocalBacktester(RemoteBacktester):
     def _start(self,spec,finished_event=None):
         with self._guard:
             if self.thread and self.thread.is_alive():self.write_log('已有本地研究任务运行');return False
+            spec = deepcopy(spec)
+            target_sym = api_symbol(str(spec.get('vt_symbol') or spec.get('symbol') or self._symbol).removesuffix('.GLOBAL'))
+            if 'data_source' in spec:
+                if spec['data_source'] not in ('local', 'personal'):
+                    raise ValueError('研究数据源必须是 local 或 personal')
+                is_personal = spec['data_source'] == 'personal'
+                target_cache = self.get_cache(target_sym, personal=is_personal)
+            elif 'use_personal' in spec:
+                is_personal = spec['use_personal']
+                if type(is_personal) is not bool:
+                    raise ValueError('use_personal 必须是布尔值')
+                target_cache = self.get_cache(target_sym, personal=is_personal)
+            else:
+                is_personal = self.cache is self.personal_cache
+                target_cache = self.cache if target_sym == self._symbol else self.get_cache(target_sym, personal=is_personal)
             self.result={};self.state='syncing';self.stop_event.clear();self.event_records=[]
             folder=self._folder();self.job_id=folder.name
             def work():
@@ -205,9 +228,6 @@ class LocalBacktester(RemoteBacktester):
                         history_start=min([a]+[a-r['days']*1440*MINUTE for r in warmup])
                         if history_start<a:self._progress(f"预热历史需额外{(a-history_start)//(1440*MINUTE)}天；预热期间不交易、不计收益",'initialization',0)
                     self._progress('本地研究：检查历史缓存并自动增量同步','sync',0)
-                    target_sym=api_symbol(str(spec.get('vt_symbol') or spec.get('symbol') or self._symbol).removesuffix('.GLOBAL'))
-                    is_personal=self.cache is self.personal_cache
-                    target_cache=self.cache if target_sym==self._symbol else self.get_cache(target_sym,personal=is_personal)
                     receipt=target_cache.ensure(history_start,b,stop=self.stop_event,output=self._progress)
                     receipt['dataset_id']='personal-csv' if is_personal else 'public-local-history'
                     if is_personal:receipt['verification_status']='personal_local'
@@ -221,7 +241,8 @@ class LocalBacktester(RemoteBacktester):
                     columnar=None
                     if os.getenv('LOCAL_RESEARCH_DATA_FORMAT','parquet')!='sqlite':
                         self._progress('生成并核验本地Parquet研究快照','loading',0)
-                        columnar=prepare_cached_snapshot(folder/DATASET_FILE,folder/'dataset.parquet',receipt['sha256'],self.root/'parquet-cache',self.stop_event)
+                        columnar=prepare_cached_snapshot(folder/DATASET_FILE,folder/'dataset.parquet',receipt['sha256'],
+                            self.root/'parquet-cache',self.stop_event,symbol=target_sym)
                     manifest=dict(location='LOCAL',job_id=self.job_id,data=receipt,source_hashes=hashes,
                         initialization=warmup,evaluation_range=dict(start_ms=a,end_ms=b),
                         parameters=spec,engine_versions={n:importlib.metadata.version(n) for n in ('vnpy','vnpy_ctastrategy')})
@@ -269,36 +290,38 @@ class LocalBacktester(RemoteBacktester):
         return RemoteBacktester.spec(kind,vt_symbol,interval,start,end,**values)
 
     def start_backtesting(
-        self, cls, symbol, interval, start, end, rate, slippage, size, pricetick, capital, setting, *, slippage_rate=None
+        self, cls, symbol, interval, start, end, rate, slippage, size, pricetick, capital, setting, *,
+        slippage_rate=None, data_source=None, use_personal=None, contract_spec=None
     ):
-        if slippage_rate is None:
-            return super().start_backtesting(
-                cls, symbol, interval, start, end, rate, slippage, size, pricetick, capital, setting
-            )
         from vnpy_ctabacktester.engine import EVENT_BACKTESTER_BACKTESTING_FINISHED
 
-        if slippage != 0:
-            raise ValueError('百分比滑点不能与固定价差滑点同时使用')
-        if not all(math.isfinite(value) and value >= 0 for value in (rate, slippage_rate)):
-            raise ValueError('手续费率和预计滑点率必须为有限的非负数')
-
-        setting = dict(setting)
-        if 'one_side_cost' in setting:
-            setting['one_side_cost'] = float(Decimal(str(rate)) + Decimal(str(slippage_rate)))
+        if slippage_rate is not None:
+            if slippage != 0:
+                raise ValueError('百分比滑点不能与固定价差滑点同时使用')
+            if not all(math.isfinite(value) and value >= 0 for value in (rate, slippage_rate)):
+                raise ValueError('手续费率和预计滑点率必须为有限的非负数')
+            setting = dict(setting)
+            if 'one_side_cost' in setting:
+                setting['one_side_cost'] = float(Decimal(str(rate)) + Decimal(str(slippage_rate)))
+        options = {key: value for key, value in dict(slippage_rate=slippage_rate, data_source=data_source,
+                   use_personal=use_personal, contract_spec=contract_spec).items() if value is not None}
         spec = self.spec(
-            'backtest', symbol, interval, start, end, class_name=cls, rate=rate, slippage=0,
-            slippage_rate=slippage_rate, size=size, pricetick=pricetick, capital=capital, parameters=setting,
+            'backtest', symbol, interval, start, end, class_name=cls, rate=rate, slippage=slippage,
+            size=size, pricetick=pricetick, capital=capital, parameters=setting, **options,
         )
         return self._start(spec, EVENT_BACKTESTER_BACKTESTING_FINISHED)
 
-    def start_optimization(self,cls,symbol,interval,start,end,rate,slippage,size,pricetick,capital,setting,use_ga,max_workers):
+    def start_optimization(self,cls,symbol,interval,start,end,rate,slippage,size,pricetick,capital,setting,use_ga,max_workers,
+                           *,data_source=None,use_personal=None,contract_spec=None):
         from vnpy_ctabacktester.engine import EVENT_BACKTESTER_OPTIMIZATION_FINISHED
+        options = {key: value for key, value in dict(data_source=data_source, use_personal=use_personal,
+                   contract_spec=contract_spec).items() if value is not None}
         spec=self.spec('optimization',symbol,interval,start,end,class_name=cls,rate=rate,slippage=slippage,
             size=size,pricetick=pricetick,capital=capital,parameters=self.get_default_setting(cls),
             optimization=dict(parameters=setting.params,target=setting.target_name),use_ga=use_ga,
             random_seed=0,
             ga_config=dict(pop_size=100,ngen=30),
-            max_workers=max(1,min(int(max_workers or 1),max(1,(os.cpu_count() or 2)-1),4)))
+            max_workers=max(1,min(int(max_workers or 1),max(1,(os.cpu_count() or 2)-1),4)),**options)
         return self._start(spec,EVENT_BACKTESTER_OPTIMIZATION_FINISHED)
 
     def cancel(self):
@@ -342,12 +365,27 @@ class LocalData:
             raise ValueError('不支持的合约代码：'+str(symbol)) from exc
         return sym,native_symbol(sym)
     def _cache_for(self,api_sym,*,personal=None):
+        view = self.cache
         if personal is None:
-            personal=self.cache is self.backtester.personal_cache
-        if self.view_cache is not None and getattr(self.view_cache,'symbol',api_sym)==api_sym:
-            if personal is None or personal==(self.view_cache is self.backtester.personal_cache):
-                return self.view_cache
+            if view.symbol == api_sym:
+                return view
+            personal = self.backtester.cache is self.backtester.personal_cache
         return self.backtester.get_cache(api_sym,personal=bool(personal))
+    def has_personal_for(self, symbol) -> bool:
+        sym = api_symbol(str(symbol).removesuffix('.GLOBAL'))
+        root = self.backtester.root
+        directory = root if sym == 'BTCUSDT' else root / 'symbols' / sym
+        path = directory / 'manual-history.sqlite'
+        if not path.is_file():
+            return False
+        with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True)) as db:
+            return db.execute('SELECT 1 FROM candles LIMIT 1').fetchone() is not None
+    def all_local_symbols(self) -> list[str]:
+        root = self.backtester.root
+        symbols = list(_research_symbols(root))
+        if any((root / name).is_file() for name in ('history.sqlite', 'manual-history.sqlite')):
+            symbols.append('BTCUSDT')
+        return _clean_symbols(symbols)
     def get_bar_overview(self,cache=None):
         from vnpy.trader.database import BarOverview
         from vnpy.trader.constant import Exchange,Interval
@@ -403,20 +441,19 @@ class LocalData:
         with open(file_path,encoding='utf-8-sig') as stream:
             for row in csv.DictReader(stream):
                 if row.get('symbol') and row['symbol'] not in {api_sym,sym_native}:raise ValueError('CSV合约不匹配')
-                dt=datetime.strptime(row[datetime_head],datetime_format) if datetime_format else datetime.fromisoformat(row[datetime_head])
+                value = row[datetime_head]
+                dt = datetime.strptime(value, datetime_format) if datetime_format else datetime.fromisoformat(value.replace('Z', '+00:00'))
                 if dt.tzinfo is None:dt=dt.replace(tzinfo=ZoneInfo(tz_name))
                 rows.append([stamp(dt),*[float(row[k]) for k in (open_head,high_head,low_head,close_head,volume_head)],float(row.get(turnover_head) or 0)])
         if not rows:raise ValueError('CSV没有数据')
         start,end=rows[0][0],rows[-1][0]+MINUTE
         if end>int(time.time()*1000)//MINUTE*MINUTE:raise ValueError('CSV包含未收盘K线')
         from .file_lock import exclusive_file_lock
-        self.backtester.select_symbol(api_sym)
-        cache=self.backtester.personal_cache
+        cache=self.backtester.get_cache(api_sym,personal=True)
         with exclusive_file_lock(cache.path.with_suffix('.sync.lock')):
             cache._commit(pack_rows(rows,start,end,'personal-csv:'+str(Path(file_path).resolve()),symbol=api_sym),start,end,complete=True)
-        self.backtester.select_dataset(True)
         self.view_cache=cache
-        self.backtester.write_log(f'已导入 {api_sym} 个人CSV独立数据集；服务器同步缓存未改动，当前研究使用个人CSV')
+        self.backtester.write_log(f'已导入 {api_sym} 个人CSV独立数据集')
         tz=timezone(timedelta(hours=8))
         return datetime.fromtimestamp(start/1000,tz),datetime.fromtimestamp((end-MINUTE)/1000,tz),len(rows)
     @native_wait
@@ -430,7 +467,7 @@ class LocalData:
     def download_tick_data(self,*args):raise RuntimeError('本地研究提供完整K线，不支持历史逐笔下载')
 
 
-def install_local_research(main,root,source=None):
-    engine=LocalBacktester(main.event_engine,root,source)
+def install_local_research(main,root,source=None,*,load_catalog=True):
+    engine=LocalBacktester(main.event_engine,root,source,load_catalog=load_catalog)
     main.backtester=engine;main.data=LocalData(engine)
     return engine

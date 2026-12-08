@@ -9,13 +9,15 @@
   let demoMode = false;
   let state = {
     mode: 0,
-    hasPersonal: false,
     busy: false,
+    loading: true,
     syncing: false,
     status: '正在读取本地行情…',
     statusTone: 'busy',
-    symbol: 'BTCUSDT',
-    symbols: ['BTCUSDT'],
+    symbol: '',
+    symbols: [],
+    datasets: [],
+    catalogSymbols: [],
     rows: [],
     selectedPeriod: '1m',
     count: 0,
@@ -37,6 +39,17 @@
   let deleteTrigger = null;
   let toastTimer = null;
   let demoSyncTimer = null;
+  let datasetMarkup = '';
+  let pickerScope = 'all';
+  let pickerDays = 30;
+  let pickerSymbol = '';
+  let rangeSymbol = '';
+  let pickerTrigger = null;
+
+  const datasetStatuses = {
+    empty: '待同步', queued: '排队中', syncing: '同步中', ready: '已覆盖',
+    gaps: '存在缺口', cancelled: '已取消', error: '同步失败',
+  };
 
   function toast(msg) {
     const el = $('#toast');
@@ -102,28 +115,31 @@
   function renderHeaderActions() {
     const mode = state.mode;
     const busy = state.busy;
-    const activeSym = state.symbol || 'BTCUSDT';
+    const activeSym = state.symbol;
     const symbols = Array.isArray(state.symbols) && state.symbols.length ? state.symbols : [activeSym];
     const contractSelect = $('#contractSelect');
     if (contractSelect) {
-      const merged = symbols.includes(activeSym) ? symbols : [...symbols, activeSym];
-      contractSelect.replaceChildren(...merged.map(sym => new Option(`${sym} · 永续`, sym)));
+      const merged = [...new Set([...symbols, activeSym])].filter(Boolean);
+      const signature = merged.join(',');
+      if (contractSelect.dataset.symbols !== signature) {
+        contractSelect.replaceChildren(...merged.map(sym => new Option(`${sym} · 永续`, sym)));
+        contractSelect.dataset.symbols = signature;
+      }
       contractSelect.value = activeSym;
-      contractSelect.disabled = busy;
+      contractSelect.disabled = merged.length === 0;
     }
     $('#refreshBtnText').textContent = mode === 2 ? '刷新服务器概况' : '刷新本地';
-    $('#refreshBtn').disabled = busy;
-    $('#importBtn').disabled = busy || mode === 2;
+    $('#refreshBtn').disabled = state.loading;
     $('#syncBtn').disabled = busy || mode !== 0;
+    $('#batchSyncBtn').disabled = busy || !state.datasets.length;
+    $('#openAddModalBtn').disabled = busy;
 
     $$('.source-tab').forEach(btn => {
       const m = Number(btn.dataset.mode);
       const selected = m === mode;
       btn.classList.toggle('active', selected);
       btn.setAttribute('aria-selected', String(selected));
-      btn.disabled = busy;
     });
-    $('#sourceTag1').textContent = state.hasPersonal ? '已导入' : '未导入';
 
     const pill = $('#statusPill');
     pill.className = 'status-pill ' + (state.statusTone || '');
@@ -137,25 +153,67 @@
       return;
     }
     banner.hidden = false;
-    const p = state.progress || { percent: 0, done: 0, total: 0 };
+    const p = state.progress || {};
     const pct = Math.max(0, Math.min(100, Number(p.percent) || 0));
+    const prefix = p.batchTotal > 1 ? `${p.batchIndex}/${p.batchTotal} · ` : '';
+    $('#syncPosition').textContent = prefix + (p.symbol || '');
     $('#syncBannerPct').textContent = pct + '%';
     $('#syncProgressBar').setAttribute('aria-valuenow', String(pct));
     $('#syncProgressFill').style.width = pct + '%';
-    $('#syncBannerDetail').textContent = p.total
-      ? `已补齐 ${fmtInt(p.done)} / ${fmtInt(p.total)} 根分钟线`
+    $('#syncBannerDetail').textContent = p.total_bars
+      ? `已补齐 ${fmtInt(p.done)} / ${fmtInt(p.total_bars)} 根分钟线`
       : (state.status || '正在连接 Bitget 公共行情…');
     $('#cancelSyncBtn').disabled = Boolean(state.cancelling);
     $('#cancelSyncBtn').querySelector('span').textContent = state.cancelling ? '正在取消…' : '取消同步';
   }
 
+  function renderDatasets() {
+    const body = $('#datasetsBody');
+    const active = document.activeElement;
+    const markup = state.datasets.map(row => {
+      const selected = row.symbol === state.symbol;
+      const result = state.progress?.results?.[row.symbol];
+      const status = state.syncing && row.symbol === state.progress?.symbol ? 'syncing' :
+        result?.status === 'ok' ? 'ready' :
+        (result?.status || row.status);
+      const label = datasetStatuses[status] || datasetStatuses.empty;
+      const range = row.count_1m ? `${fmtBj(row.first_ms, true)} ~ ${fmtBj(row.last_ms, true)}` : '—';
+      const gaps = row.count_1m ? fmtInt(row.gap_count) : '—';
+      const syncDisabled = state.busy ? 'disabled' : '';
+      const viewDisabled = !row.has_local ? 'disabled' : '';
+      return `<tr class="${selected ? 'selected' : ''}" data-symbol="${esc(row.symbol)}">
+        <td><div class="dataset-name"><button type="button" class="dataset-select mono" data-dataset-action="select" aria-pressed="${selected}">${esc(row.symbol)}</button>
+          <span class="dataset-badge mono">USDT-FUTURES</span></div></td>
+        <td class="mono">${fmtInt(row.count_1m)}</td>
+        <td class="mono">${range}</td>
+        <td class="mono ${row.gap_count ? 'dataset-gaps' : ''}">${gaps}</td>
+        <td><span class="dataset-badge ${esc(status)}" title="${esc(result?.error || row.error || '')}">${label}</span></td>
+        <td class="actions-col"><div class="row-actions">
+          <button type="button" class="btn btn-outline btn-sm" data-dataset-action="sync" ${syncDisabled}>同步</button>
+          <button type="button" class="btn btn-outline btn-sm" data-dataset-action="view" ${viewDisabled}>查看</button>
+        </div></td>
+      </tr>`;
+    }).join('');
+    if (markup !== datasetMarkup) {
+      const focusedSymbol = active?.closest('#datasetsBody tr')?.dataset.symbol;
+      const focusedAction = active?.dataset.datasetAction;
+      body.innerHTML = markup;
+      datasetMarkup = markup;
+      if (focusedSymbol && focusedAction) {
+        const row = Array.from(body.rows).find(tr => tr.dataset.symbol === focusedSymbol);
+        row?.querySelector(`[data-dataset-action="${focusedAction}"]`)?.focus({ preventScroll: true });
+      }
+    }
+    $('#datasetCount').textContent = `${state.datasets.length} 个合约`;
+  }
+
   function renderMetrics() {
     const hasData = Number(state.count) > 0;
-    $('#metricCountCaption').textContent = state.server ? '服务器分钟线总量' : (state.mode === 1 ? '个人 CSV 分钟线' : '本地分钟线总量');
+    $('#metricCountCaption').textContent = state.server ? '服务器分钟线总量' : '本地分钟线总量';
     $('#metricCount').textContent = hasData ? `${fmtInt(state.count)} 根` : (state.statusTone === 'error' ? '—' : '0 根');
     $('#metricCountFoot').textContent = state.server
       ? '服务端数据库统计（只读）'
-      : (state.mode === 1 ? '独立 CSV 数据集 · 不参与公共同步' : '1m 原始 K 线 · 1h 自动派生');
+      : '1m 原始 K 线 · 1h 自动派生';
 
     $('#metricStart').textContent = hasData ? fmtBj(state.first) : '—';
     $('#metricSpanFoot').textContent = hasData ? fmtSpanDays(state.first, state.last) : '等待数据范围';
@@ -174,7 +232,7 @@
       gapFoot.textContent = '服务器概况不执行本地缺口扫描';
     } else if (!hasData) {
       gapVal.textContent = '—';
-      gapFoot.textContent = '导入或同步后自动校验连续性';
+      gapFoot.textContent = '同步后自动校验连续性';
     } else if (state.gaps === 0) {
       gapVal.textContent = '完整 · 0 缺口';
       gapVal.classList.add('ok');
@@ -247,7 +305,7 @@
   }
 
   function renderInventory() {
-    const showSkeleton = state.busy && !state.rows.length;
+    const showSkeleton = state.loading && !state.rows.length;
     $('#inventorySkeleton').hidden = !showSkeleton;
     const hasRows = state.rows.length > 0;
     $('#inventoryTableWrap').hidden = showSkeleton || !hasRows;
@@ -257,20 +315,14 @@
       const title = $('#inventoryEmptyTitle');
       const desc = $('#inventoryEmptyDesc');
       const actions = $('#inventoryEmptyActions');
-      if (state.mode === 1) {
-        title.textContent = '尚未导入个人 CSV 数据';
-        desc.textContent = '个人 CSV 保存在独立数据库中，不会影响本地公共行情，也不参与 Bitget 增量同步。';
-        actions.innerHTML = `<button type="button" class="btn btn-primary" data-empty-action="import">导入 CSV</button>`;
-      } else if (state.mode === 2) {
+      if (state.mode === 2) {
         title.textContent = '暂无服务器概况数据';
         desc.textContent = state.statusTone === 'error' ? state.status : '服务器暂未返回数据库统计记录，可点击刷新重试。';
         actions.innerHTML = `<button type="button" class="btn btn-outline" data-empty-action="refresh">刷新服务器概况</button>`;
       } else {
         title.textContent = '本地公共行情暂无数据';
-        desc.textContent = '点击“同步最新”从 Bitget 公共行情拉取历史分钟线，或导入个人 CSV。';
-        actions.innerHTML =
-          `<button type="button" class="btn btn-primary" data-empty-action="sync">同步最新</button>` +
-          `<button type="button" class="btn btn-outline" data-empty-action="import">导入 CSV</button>`;
+        desc.textContent = '点击“同步最新”从 Bitget 公共行情拉取历史分钟线。';
+        actions.innerHTML = `<button type="button" class="btn btn-primary" data-empty-action="sync">同步最新</button>`;
       }
       return;
     }
@@ -290,7 +342,7 @@
             </button>
             ${row.interval === '1m' ? `<button type="button" class="icon-btn" data-row-action="more" data-index="${idx}" aria-label="分钟线更多操作" aria-haspopup="menu"><svg class="icon icon-xs" aria-hidden="true"><use href="#ic-more"/></svg></button>` : ''}
           </div>`;
-      const symLabel = String(row.symbol || state.symbol || 'BTCUSDT')
+      const symLabel = String(row.symbol || state.symbol)
         .replace(/^BITGET_USDT-FUTURES_/, '')
         .replace(/\.GLOBAL$/, '');
       return `<tr class="${selected ? 'selected' : ''}" data-period="${esc(row.interval)}" data-index="${idx}">
@@ -318,14 +370,14 @@
     $('#serverReadonlyNotice').hidden = !isServer;
     $('#previewTools').hidden = isServer || activeTab !== 'preview';
 
-    const showSkeleton = !isServer && state.busy && !state.preview.length;
+    const showSkeleton = !isServer && state.loading && !state.preview.length;
     $('#previewSkeleton').hidden = !showSkeleton;
     $('#candlesTableWrap').hidden = isServer || showSkeleton;
     $('#candlesFooter').hidden = isServer || showSkeleton;
 
     const allSource = state.selectedPeriod === '1h' ? (state.hourly || []) : (state.preview || []);
     $('#previewCountBadge').textContent = isServer ? '只读' : String(allSource.length);
-    $('#previewContextChip').textContent = `${state.symbol || 'BTCUSDT'} / ${state.selectedPeriod || '1m'} · 最近 ${allSource.length} 根`;
+    $('#previewContextChip').textContent = `${state.symbol ? state.symbol + ' / ' : ''}${state.selectedPeriod || '1m'} · 最近 ${allSource.length} 根`;
 
     if (isServer || showSkeleton) return;
 
@@ -393,6 +445,7 @@
   function renderAll() {
     renderHeaderActions();
     renderSyncBanner();
+    renderDatasets();
     renderMetrics();
     renderCoverageTimeline();
     renderInventory();
@@ -403,7 +456,7 @@
 
   /* Action Dispatchers (Bridge or Demo) */
   function callSelectSource(mode) {
-    if (state.busy || mode === state.mode) return;
+    if (mode === state.mode) return;
     currentPage = 1;
     searchQuery = '';
     $('#candleSearch').value = '';
@@ -415,7 +468,7 @@
   }
 
   function callRefresh() {
-    if (state.busy) return;
+    if (state.loading) return;
     if (bridge) {
       bridge.refresh();
     } else if (demoMode) {
@@ -428,7 +481,7 @@
     if (bridge) {
       bridge.syncLatest();
     } else if (demoMode) {
-      demoSync();
+      demoSync([state.symbol]);
     }
   }
 
@@ -443,6 +496,12 @@
       state.busy = false;
       state.syncing = false;
       state.cancelling = false;
+      const cancelled = state.datasets.find(row => row.symbol === state.progress?.symbol);
+      if (cancelled) cancelled.status = 'cancelled';
+      for (const row of state.datasets) {
+        if (row.status === 'queued') row.status = row.has_local ? (row.gap_count ? 'gaps' : 'ready') : 'empty';
+      }
+      state.progress = null;
       state.status = '同步已取消；已保存的批次保留。';
       state.statusTone = 'warn';
       pushLog(state.status);
@@ -451,35 +510,24 @@
     }
   }
 
-  function callImport() {
-    if (state.busy || state.mode === 2) return;
-    if (bridge) {
-      bridge.importCsv();
-    } else if (demoMode) {
-      toast('演示模式：在客户端中将打开 CSV 导入向导');
-      pushLog('演示模式：触发 CSV 导入对话框');
-      renderLogs();
-    }
-  }
-
   function callRowAction(action, idx) {
     const row = state.rows[idx];
     if (!row) return;
-    const sym = state.symbol || 'BTCUSDT';
+    const sym = row.symbol || state.symbol;
     if (action === 'view') {
-      if (bridge) bridge.viewData(row.interval);
+      if (bridge) bridge.viewData(row.interval, sym);
       else toast(`演示模式：打开 ${sym} / ${row.interval} 完整区间查看`);
     } else if (action === 'export') {
-      if (bridge) bridge.exportData(row.interval);
+      if (bridge) bridge.exportData(row.interval, sym);
       else toast(`演示模式：导出 ${sym} / ${row.interval} 为 CSV`);
     }
   }
 
   function openDeleteModal(row) {
-    pendingDeleteRow = row;
+    pendingDeleteRow = { ...row, scope: 'local' };
     deleteTrigger = document.activeElement;
-    const sym = state.symbol || 'BTCUSDT';
-    const dsName = state.mode === 1 ? '个人 CSV 独立数据集' : '本地公共行情缓存';
+    const sym = state.symbol;
+    const dsName = '本地公共行情缓存';
     $('#deleteModalDesc').textContent =
       `即将清空【${dsName}】中 ${sym} 的全部 ${fmtInt(row.count)} 根 1m 分钟线，派生的 1h 小时线也会同步清空。此操作不可撤销。`;
     $('#deleteModal').hidden = false;
@@ -497,18 +545,17 @@
     const row = pendingDeleteRow;
     closeDeleteModal();
     if (!row) return;
-    const sym = String(row.symbol || state.symbol || 'BTCUSDT')
+    const sym = String(row.symbol || state.symbol)
       .replace(/^BITGET_USDT-FUTURES_/, '')
       .replace(/\.GLOBAL$/, '');
     if (bridge) {
-      bridge.deleteMinutes(sym);
+      bridge.deleteSymbol(sym, 'local');
     } else if (demoMode) {
-      state.rows = [];
-      state.count = 0;
-      state.preview = [];
-      state.hourly = [];
-      state.gaps = 0;
-      state.gapRanges = [];
+      const data = state.datasets.find(item => item.symbol === sym);
+      if (data) {
+        Object.assign(data, { has_local: false, count_1m: 0, first_ms: null, last_ms: null, gap_count: 0, status: 'empty' });
+      }
+      demoSwitchSource(state.mode);
       state.status = '本地分钟线及派生小时线已清空。';
       pushLog(state.status);
       toast(state.status);
@@ -524,36 +571,139 @@
     if (state.logs.length > 500) state.logs.shift();
   }
 
+  function callSelectSymbol(symbol) {
+    if (!symbol || symbol === state.symbol) return;
+    if (bridge) {
+      bridge.selectSymbol(symbol);
+    } else if (demoMode) {
+      state.symbol = symbol;
+      demoSwitchSource(state.mode);
+    }
+  }
+
+  function renderPickerList() {
+    const query = $('#symbolSearchInput').value.trim().toUpperCase();
+    const existing = new Set(state.datasets.filter(row => row.has_local).map(row => row.symbol));
+    const rows = state.catalogSymbols.filter(item =>
+      !existing.has(item.symbol) && item.symbol.includes(query) && (pickerScope === 'all' || item.favorite)
+    );
+    const list = $('#symbolPickerList');
+    const focused = document.activeElement?.name === 'pick-symbol' ? document.activeElement.value : null;
+    list.innerHTML = rows.map(item => `
+      <label class="symbol-picker-row">
+        <input type="radio" name="pick-symbol" value="${esc(item.symbol)}" ${item.symbol === pickerSymbol ? 'checked' : ''} />
+        <span class="dataset-name mono">${esc(item.symbol)} <span class="dataset-badge">USDT-FUTURES</span></span>
+        ${item.favorite ? '<span class="dataset-badge favorite">自选</span>' : ''}
+      </label>`).join('') || `<p class="symbol-picker-empty">${state.catalogLoading ? '正在读取合约目录…' : '无匹配合约'}</p>`;
+    if (focused) Array.from(list.querySelectorAll('input')).find(input => input.value === focused)?.focus();
+  }
+
+  function updatePicker() {
+    const symbol = rangeSymbol || pickerSymbol;
+    $('#modalSelectionInfo').textContent = symbol ? `${symbol} · 回溯 ${pickerDays}天` : `回溯 ${pickerDays}天`;
+    $('#confirmAddModalBtn').disabled = !symbol || state.busy;
+  }
+
+  function openPicker(symbol = '') {
+    if (state.busy) return;
+    pickerTrigger = document.activeElement;
+    pickerScope = 'all';
+    pickerDays = 30;
+    pickerSymbol = '';
+    rangeSymbol = symbol;
+    $('#symbolSearchInput').value = '';
+    $('#symbolSearchBox').hidden = Boolean(symbol);
+    $('#scopeFilter').hidden = Boolean(symbol);
+    $('#symbolPickerList').hidden = Boolean(symbol);
+    $('#addModalTitle').textContent = symbol ? `同步历史 · ${symbol}` : '添加币种 · Bitget USDT-FUTURES';
+    $('#confirmAddModalBtn').textContent = symbol ? '开始同步' : '添加并同步';
+    $$('#scopeFilter button').forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.scope === pickerScope)));
+    $$('#lookbackFilter button').forEach(btn => btn.setAttribute('aria-pressed', String(Number(btn.dataset.days) === pickerDays)));
+    if (!symbol) {
+      renderPickerList();
+      if (bridge) bridge.refreshCatalog();
+    }
+    updatePicker();
+    $('#addModal').showModal();
+    $(symbol ? '#lookbackFilter [aria-pressed="true"]' : '#symbolSearchInput').focus();
+  }
+
+  function syncDatasetBatch() {
+    if (state.busy) return;
+    const symbols = state.datasets.map(row => row.symbol);
+    if (!symbols.length) return;
+    if (bridge) bridge.syncBatch(JSON.stringify(symbols));
+    else if (demoMode) demoSync(symbols);
+  }
+
   /* Event Wiring */
   $('#refreshBtn').addEventListener('click', callRefresh);
-  $('#importBtn').addEventListener('click', callImport);
   $('#syncBtn').addEventListener('click', callSync);
   $('#cancelSyncBtn').addEventListener('click', callCancelSync);
+  $('#batchSyncBtn').addEventListener('click', syncDatasetBatch);
+  $('#openAddModalBtn').addEventListener('click', () => openPicker());
+  $('#contractSelect').addEventListener('change', e => callSelectSymbol(e.target.value));
+  $('#datasetsBody').addEventListener('click', e => {
+    const symbol = e.target.closest('tr')?.dataset.symbol;
+    if (!symbol) return;
+    const action = e.target.closest('[data-dataset-action]')?.dataset.datasetAction;
+    if (action === 'sync') {
+      openPicker(symbol);
+      return;
+    }
+    if (action === 'view') {
+      const row = state.datasets.find(item => item.symbol === symbol);
+      if (!row || !row.has_local) return;
+      callSelectSource(0);
+      callSelectSymbol(symbol);
+      if (bridge) bridge.viewData('1m', symbol);
+      else toast(`演示模式：打开 ${symbol} / 1m 完整区间查看`);
+      return;
+    }
+    callSelectSymbol(symbol);
+  });
+  $('#closeAddModalBtn').addEventListener('click', () => $('#addModal').close());
+  $('#cancelAddModalBtn').addEventListener('click', () => $('#addModal').close());
+  $('#addModal').addEventListener('close', () => {
+    if (pickerTrigger?.isConnected) pickerTrigger.focus({ preventScroll: true });
+    pickerTrigger = null;
+  });
+  $('#symbolSearchInput').addEventListener('input', renderPickerList);
+  $('#scopeFilter').addEventListener('click', e => {
+    const btn = e.target.closest('button[data-scope]');
+    if (!btn) return;
+    pickerScope = btn.dataset.scope;
+    $$('#scopeFilter button').forEach(item => item.setAttribute('aria-pressed', String(item === btn)));
+    renderPickerList();
+  });
+  $('#lookbackFilter').addEventListener('click', e => {
+    const btn = e.target.closest('button[data-days]');
+    if (!btn) return;
+    pickerDays = Number(btn.dataset.days);
+    $$('#lookbackFilter button').forEach(item => item.setAttribute('aria-pressed', String(item === btn)));
+    updatePicker();
+  });
+  $('#symbolPickerList').addEventListener('change', e => {
+    if (e.target.name !== 'pick-symbol') return;
+    pickerSymbol = e.target.value;
+    updatePicker();
+  });
+  $('#confirmAddModalBtn').addEventListener('click', () => {
+    const symbol = rangeSymbol || pickerSymbol;
+    if (!symbol || state.busy) return;
+    $('#addModal').close();
+    if (bridge) {
+      if (rangeSymbol) bridge.syncRange(symbol, pickerDays);
+      else bridge.addSymbol(symbol, pickerDays);
+    } else if (demoMode) {
+      demoSync([symbol], pickerDays);
+    }
+  });
 
   $('#sourceTabs').addEventListener('click', e => {
     const btn = e.target.closest('.source-tab');
     if (btn) callSelectSource(Number(btn.dataset.mode));
   });
-
-  const contractSelectEl = $('#contractSelect');
-  if (contractSelectEl) {
-    contractSelectEl.addEventListener('change', e => {
-      const sym = e.target.value;
-      if (!sym || sym === state.symbol || state.busy) return;
-      state.symbol = sym;
-      state.rows = [];
-      state.count = 0;
-      state.gaps = null;
-      state.gapRanges = [];
-      state.preview = [];
-      state.hourly = [];
-      currentPage = 1;
-      renderAll();
-      if (bridge) {
-        bridge.selectSymbol(sym);
-      }
-    });
-  }
 
   $('#toggleGapsBtn').addEventListener('click', () => {
     const list = $('#gapList');
@@ -650,7 +800,6 @@
     if (!btn) return;
     const act = btn.dataset.emptyAction;
     if (act === 'sync') callSync();
-    else if (act === 'import') callImport();
     else if (act === 'refresh') callRefresh();
   });
 
@@ -685,11 +834,21 @@
   function applySnapshot(jsonStr) {
     let payload;
     try { payload = JSON.parse(jsonStr); } catch (_) { return; }
+    if (payload.symbol !== state.symbol || payload.mode !== state.mode) {
+      currentPage = 1;
+      searchQuery = '';
+      $('#candleSearch').value = '';
+      hideActionMenu();
+    }
     Object.assign(state, payload);
     if (state.rows.length && !state.rows.some(r => r.interval === state.selectedPeriod)) {
       state.selectedPeriod = state.rows[0].interval;
     }
     renderAll();
+    if ($('#addModal').open) {
+      if (!rangeSymbol) renderPickerList();
+      updatePicker();
+    }
   }
 
   /* Demo Mode Data (used when opened directly in browser outside Qt for inspection/verification) */
@@ -699,11 +858,10 @@
     let p = basePrice;
     for (let i = 0; i < count; i++) {
       const ts = now - i * stepMs;
-      const drift = Math.sin(i * 0.37) * 42 + Math.cos(i * 0.13) * 18;
-      const close = +(p + drift * 0.15).toFixed(1);
-      const open = +(close - Math.sin(i * 0.9) * 28).toFixed(1);
-      const high = +(Math.max(open, close) + 12 + (i % 7) * 4.5).toFixed(1);
-      const low = +(Math.min(open, close) - 11 - (i % 5) * 4.2).toFixed(1);
+      const close = +(p + Math.sin(i * 0.37) * basePrice * .00012).toPrecision(7);
+      const open = +(close - Math.sin(i * 0.9) * basePrice * .0003).toPrecision(7);
+      const high = +(Math.max(open, close) + basePrice * .00025).toPrecision(7);
+      const low = +(Math.min(open, close) - basePrice * .00025).toPrecision(7);
       const vol = +(12.4 + (i % 19) * 3.17).toFixed(4);
       const turnover = +(vol * close).toFixed(2);
       out.push({ time: fmtBj(ts), open, high, low, close, volume: vol, turnover });
@@ -715,74 +873,52 @@
   function bootDemo() {
     demoMode = true;
     $('#bridgeModeLabel').textContent = 'PREVIEW MODE · 静态审核与交互演示';
-    const first = Date.UTC(2023, 10, 12, 10, 35, 0);
-    const last = Date.UTC(2026, 10, 17, 4, 9, 0);
-    state = {
-      mode: 0,
-      hasPersonal: false,
-      busy: false,
-      syncing: false,
-      cancelling: false,
-      status: '本地数据已刷新 · 16:30:12 · 本地内部缺少 12 根分钟线',
-      statusTone: 'warn',
-      rows: [
-        { symbol: 'BITGET_USDT-FUTURES_BTCUSDT', interval: '1m', count: 1585055, start: '2023-11-12 18:35', end: '2026-11-17 12:09' },
-        { symbol: 'BITGET_USDT-FUTURES_BTCUSDT', interval: '1h', count: 26417, start: '2023-11-12 19:00', end: '2026-11-17 11:00' },
-      ],
-      selectedPeriod: '1m',
-      count: 1585055,
-      first,
-      last,
-      gaps: 12,
-      gapRanges: [
-        [Date.UTC(2025, 3, 14, 2, 10, 0), Date.UTC(2025, 3, 14, 2, 17, 0)],
-        [Date.UTC(2026, 6, 3, 14, 40, 0), Date.UTC(2026, 6, 3, 14, 45, 0)],
-      ],
-      preview: buildDemoCandles(240, 60000, 91480.5),
-      hourly: buildDemoCandles(120, 3600000, 91480.5),
-      server: false,
-      logs: [
-        { time: '16:30:10', text: '正在刷新本地数据…' },
-        { time: '16:30:12', text: '本地数据已刷新 · 16:30:12 · 本地内部缺少 12 根分钟线' },
-      ],
-      progress: null,
-    };
-    renderAll();
+    const last = Date.UTC(2026, 10, 17, 4, 9);
+    state.loading = false;
+    state.symbol = 'ETHUSDT';
+    state.datasets = [
+      { symbol: 'BTCUSDT', count_1m: 524160, gap_count: 0, price: 91480.5 },
+      { symbol: 'ETHUSDT', count_1m: 388420, gap_count: 2, price: 2742.8 },
+      { symbol: 'SOLUSDT', count_1m: 259200, gap_count: 0, price: 174.35 },
+      { symbol: 'BNBUSDT', count_1m: 0, gap_count: 0, price: 658.2 },
+    ].map(row => ({
+      ...row, has_local: row.count_1m > 0, last_ms: row.count_1m ? last : null,
+      first_ms: row.count_1m ? last - (row.count_1m + row.gap_count - 1) * 60000 : null,
+      status: row.gap_count ? 'gaps' : row.count_1m ? 'ready' : 'empty',
+    }));
+    state.catalogSymbols = [...state.datasets.map(row => ({ symbol: row.symbol, favorite: true })),
+      { symbol: 'DOGEUSDT', favorite: true }, { symbol: 'SUIUSDT', favorite: true },
+      { symbol: 'XRPUSDT', favorite: false }, { symbol: 'LINKUSDT', favorite: false }];
+    state.symbols = state.datasets.map(row => row.symbol);
+    demoSwitchSource(0);
   }
 
   function demoSwitchSource(mode) {
-    state.mode = mode;
-    if (mode === 2) {
-      state.server = true;
-      state.count = 1585200;
-      state.first = Date.UTC(2023, 10, 12, 10, 35, 0);
-      state.last = Date.UTC(2026, 10, 17, 6, 34, 0);
-      state.gaps = null;
-      state.gapRanges = [];
-      state.rows = [
-        { symbol: 'BITGET_USDT-FUTURES_BTCUSDT', interval: '1m', count: 1585200, start: '2023-11-12 18:35', end: '2026-11-17 14:34' },
-      ];
-      state.selectedPeriod = '1m';
-      state.status = '服务器概况已刷新 · 时间已换算为北京时间；未下载任何历史 K 线。';
-      state.statusTone = '';
-      pushLog(state.status);
-    } else if (mode === 1) {
-      state.server = false;
-      state.rows = [];
-      state.count = 0;
-      state.first = null;
-      state.last = null;
-      state.gaps = 0;
-      state.gapRanges = [];
-      state.preview = [];
-      state.hourly = [];
-      state.status = '个人 CSV 数据集为空，点击“导入 CSV”加载独立历史行情。';
-      state.statusTone = '';
-      pushLog(state.status);
-    } else {
-      bootDemo();
-      return;
+    const targetMode = mode === 2 ? 2 : 0;
+    const row = state.datasets.find(item => item.symbol === state.symbol);
+    const count = row?.count_1m || 0;
+    const last = count ? row.last_ms : null;
+    const first = count ? row.first_ms : null;
+    const gaps = targetMode === 0 ? row?.gap_count || 0 : null;
+    const gapRanges = Array.from({ length: gaps || 0 }, (_, index) => {
+      const left = first + ((index + 1) * 120) * 60000;
+      return [left, left + 60000];
+    });
+    const hourCount = Math.floor(count / 60);
+    state.mode = targetMode;
+    state.server = targetMode === 2;
+    Object.assign(state, { count, first, last, gaps, gapRanges });
+    const minute = { symbol: state.symbol, interval: '1m', count, start: fmtBj(first), end: fmtBj(last) };
+    state.rows = count ? [minute] : [];
+    if (count && hourCount && targetMode !== 2) {
+      state.rows.push({ ...minute, interval: '1h', count: hourCount,
+        start: fmtBj(Math.ceil(first / 3600000) * 3600000), end: fmtBj(Math.floor(last / 3600000) * 3600000) });
     }
+    state.preview = count && targetMode !== 2 ? buildDemoCandles(Math.min(240, count), 60000, row.price) : [];
+    state.hourly = count && targetMode !== 2 ? buildDemoCandles(Math.min(120, hourCount), 3600000, row.price) : [];
+    state.status = targetMode === 2 ? '服务器概况已刷新' : gaps ? `本地内部缺少 ${gaps} 根分钟线` : '本地数据已刷新';
+    state.statusTone = gaps ? 'warn' : '';
+    currentPage = 1;
     renderAll();
   }
 
@@ -793,36 +929,56 @@
     renderAll();
   }
 
-  function demoSync() {
+  function demoSync(symbols, days = 30) {
+    for (const symbol of symbols) {
+      if (!state.datasets.some(row => row.symbol === symbol)) {
+        state.datasets.push({ symbol, count_1m: 0, has_local: false, price: 1.245 });
+        state.symbols.push(symbol);
+      }
+      state.datasets.find(row => row.symbol === symbol).status = 'queued';
+    }
     state.busy = true;
     state.syncing = true;
     state.cancelling = false;
     state.status = '正在连接 Bitget 公共行情，检查本地缺口…';
     state.statusTone = 'busy';
-    state.progress = { percent: 8, done: 12, total: 150 };
+    state.progress = { symbol: symbols[0], batchIndex: 1, batchTotal: symbols.length,
+      percent: 0, done: 0, total_bars: 150 };
     pushLog(state.status);
     renderAll();
-    let step = 1;
+    let index = 0;
+    let done = 0;
     demoSyncTimer = setInterval(() => {
-      step++;
-      const pct = Math.min(100, step * 25);
-      state.progress = { percent: pct, done: Math.round(150 * pct / 100), total: 150 };
+      const symbol = symbols[index];
+      done += 50;
+      state.progress = { symbol, batchIndex: index + 1, batchTotal: symbols.length,
+        percent: Math.round((index + done / 150) / symbols.length * 100), done, total_bars: 150 };
       renderSyncBanner();
-      if (pct >= 100) {
+      if (done < 150) return;
+      const row = state.datasets.find(item => item.symbol === symbol);
+      const last = row.last_ms ? row.last_ms + 150 * 60000 : Date.UTC(2026, 10, 17, 4, 9);
+      const count = row.count_1m ? row.count_1m + 150 : days * 1440;
+      Object.assign(row, { count_1m: count, first_ms: last - (count - 1) * 60000, last_ms: last,
+        gap_count: 0, has_local: true, status: 'ready' });
+      index++;
+      done = 0;
+      if (index === symbols.length) {
         clearInterval(demoSyncTimer);
         state.busy = false;
         state.syncing = false;
-        state.gaps = 0;
-        state.gapRanges = [];
-        state.count += 150;
-        state.rows[0].count = state.count;
-        state.status = '同步完成：新增 150 根，检查范围无缺口。数据来自 Bitget 公共行情。';
+        state.progress = null;
+        demoSwitchSource(state.mode);
+        state.status = `演示同步完成 · ${symbols.length} 个合约`;
         state.statusTone = '';
         pushLog(state.status);
         toast(state.status);
         renderAll();
+      } else {
+        state.progress = { symbol: symbols[index], batchIndex: index + 1, batchTotal: symbols.length,
+          percent: Math.round(index / symbols.length * 100), done: 0, total_bars: 150 };
+        demoSwitchSource(state.mode);
       }
-    }, 350);
+    }, 300);
   }
 
   if (window.qt && window.qt.webChannelTransport && typeof QWebChannel === 'function') {
@@ -832,9 +988,12 @@
       bridge.theme.connect(setTheme);
       bridge.progress.connect(jsonStr => {
         try {
-          state.progress = JSON.parse(jsonStr);
+          const next = JSON.parse(jsonStr);
+          const changed = state.progress?.symbol !== next.symbol;
+          state.progress = next;
           state.syncing = true;
           renderSyncBanner();
+          if (changed) renderDatasets();
         } catch (_) {}
       });
       bridge.logLine.connect((time, text) => {

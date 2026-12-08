@@ -563,6 +563,131 @@ html[data-theme="light"] .source-tabs { background: var(--surface); }
 
 /* Tables */
 .table-wrapper { overflow-x: auto; }
+
+.datasets-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--stroke);
+}
+.datasets-heading h2 { margin: 0; font-size: 13px; font-weight: 600; }
+.datasets-scroll { max-height: 288px; overflow: auto; }
+.datasets-table th,
+.datasets-table td {
+  height: auto;
+  padding: 7px 12px;
+  white-space: nowrap;
+  color: var(--text2);
+}
+.datasets-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--table-head);
+  border-bottom: 1px solid var(--stroke);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+.datasets-table td { border-bottom: 1px solid var(--stroke); font-size: 12px; }
+.datasets-table tr:last-child td { border-bottom: 0; }
+.datasets-table tbody tr { cursor: pointer; }
+.datasets-table tbody tr:hover { background: var(--table-hover); }
+.datasets-table tbody tr.selected { background: var(--row-selected); }
+.datasets-table tr.selected td:first-child { box-shadow: inset 3px 0 var(--accent); }
+.dataset-name { display: inline-flex; align-items: center; gap: 7px; }
+.dataset-select {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-weight: 600;
+  cursor: pointer;
+}
+.dataset-badge,
+.sync-position {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border: 1px solid var(--stroke);
+  border-radius: 2px;
+  background: var(--table-head);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+.dataset-badge.favorite,
+.dataset-badge.syncing,
+.sync-position {
+  border-color: var(--accent-line);
+  color: var(--accent);
+  background: var(--accent-pale);
+}
+.dataset-badge.ready { color: var(--green); }
+.dataset-badge.gaps,
+.dataset-badge.cancelled { color: var(--amber); background: var(--amber-bg); }
+.dataset-badge.error { color: var(--red); background: var(--danger-bg); }
+.dataset-gaps { color: var(--amber); }
+.datasets-table .btn { min-height: 24px; padding: 0 8px; }
+.sync-position { padding: 2px 7px; white-space: nowrap; }
+
+.modal-card.symbol-modal {
+  width: min(560px, calc(100% - 40px));
+  max-width: none;
+  padding: 0;
+  border-radius: 2px;
+  color: var(--text);
+}
+.symbol-modal::backdrop { background: rgba(8, 11, 16, .72); }
+.symbol-modal .modal-head { margin: 0; padding: 12px 16px; border-bottom: 1px solid var(--stroke); }
+.symbol-modal .modal-head h3 { font-size: 14px; }
+.symbol-modal-body { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; }
+.symbol-modal-body .search-box { width: 100%; }
+.symbol-modal-body .search-box input { width: 100%; }
+.picker-filters { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.picker-segments { display: inline-flex; border: 1px solid var(--stroke); border-radius: 2px; }
+.picker-segments button {
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-right: 1px solid var(--stroke);
+  color: var(--muted);
+  background: var(--table-head);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.picker-segments button:last-child { border-right: 0; }
+.picker-segments button[aria-pressed="true"] { color: var(--accent); background: var(--accent-pale); }
+.symbol-picker {
+  max-height: 240px;
+  overflow: auto;
+  border: 1px solid var(--stroke);
+  border-radius: 2px;
+  background: var(--table-head);
+}
+.symbol-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--stroke);
+  cursor: pointer;
+}
+.symbol-picker-row:last-child { border-bottom: 0; }
+.symbol-picker-row:hover { background: var(--table-hover); }
+.symbol-picker-row input { accent-color: var(--accent); }
+.symbol-picker-empty { margin: 0; padding: 18px; color: var(--muted); text-align: center; }
+.symbol-modal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--stroke);
+  background: var(--table-head);
+}
 table {
   width: 100%;
   border-collapse: collapse;

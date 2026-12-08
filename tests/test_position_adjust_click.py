@@ -165,7 +165,7 @@ def test_home_poll_retains_display_and_disables_stale_position_actions(terminal)
 
     def update(**changes):
         payload = dict(snapshot, **changes)
-        js('receive('+json.dumps(json.dumps(payload))+')')
+        js('receive('+json.dumps(json.dumps(payload))+');paintHome()')
 
     js("performance.now=()=>100;lastLocalInput=0")
     update()
@@ -176,11 +176,11 @@ def test_home_poll_retains_display_and_disables_stale_position_actions(terminal)
     assert js("document.querySelector('[data-close]').disabled&&model.positions.length===0")
     assert js("document.querySelector('.last-price').textContent") == '60,417.0'
     assert js("document.querySelector('.account-balance').textContent.includes('102.48')")
-    assert js("document.getElementById('longEstimate').textContent") == '0.50'
+    assert js("Number(document.getElementById('longEstimate').textContent)") == 0.5
     update(positions=[dict(position, pnl=None, profit_rate_percent=-1.25)],
            account=dict(currency='USD', display_equity=99), ticker=dict(last=60123))
     assert js("document.querySelector('.position-return').textContent") == '-1.25%'
-    assert js("document.querySelector('#positions .pnl').textContent") == '—'
+    assert js("document.querySelector('#positions [data-record]').cells[3].textContent") == '—'
     assert js("document.querySelector('.last-price').textContent") == '60,123.0'
     update(positions=[])
     assert js("!document.querySelector('#positions [data-record]')")

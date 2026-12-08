@@ -7,6 +7,8 @@ from hashlib import sha256
 from math import expm1, fsum, isfinite, log, sqrt
 from statistics import mean, stdev
 
+from .backtest_archive import normalized_symbol, saved_pricetick
+
 BEIJING = timezone(timedelta(hours=8))
 DIRECTIONS = {"long": 1, "short": -1, "多": 1, "空": -1}
 OPEN = {"open", "开"}
@@ -207,6 +209,10 @@ def trade_page(rows, page, size=8):
 def build_report(result, *, include_replay=False):
     manifest = result.get("research_manifest") or {}
     spec = manifest.get("parameters") or {}
+    data = manifest.get("data") or {}
+    contract = normalized_symbol(spec.get("vt_symbol"), spec.get("symbol"), data.get("contract"), default="BTCUSDT")
+    contract_spec = spec.get("contract_spec") or {}
+    pricetick = saved_pricetick(spec)
     stats = result.get("statistics") or {}
     span = manifest.get("evaluation_range") or {}
     capital = finite(spec.get("capital")) or finite(stats.get("capital"))
@@ -265,6 +271,8 @@ def build_report(result, *, include_replay=False):
     fills = result.get("trades") or []
     replays = TradeReplays(fills, manifest.get("job_id")) if include_replay else None
     closed = closed_fills(fills, spec, order_times, replays)
+    for row in closed or []:
+        row["symbol"] = contract
     closed_count = len(closed) if closed is not None else None
     metrics = {
         "end": end, "return": total, "cagr": cagr, "drawdown": drawdown,
@@ -275,24 +283,32 @@ def build_report(result, *, include_replay=False):
         "mean_pnl": mean(row["pnl"] for row in daily) if daily else None,
     }
     scope = " · ".join(piece for piece in (
-        spec.get("class_name"), spec.get("interval"),
+        contract, spec.get("class_name"), spec.get("interval"),
         f"{first} 至 {last}（不含）" if first and last else None,
     ) if piece)
     config = None
     if spec and first and last:
-        config = {"strategy": spec.get("class_name"), "symbol": spec.get("interval"),
+        source = spec.get("data_source")
+        if source not in {"local", "personal"}:
+            personal = (spec.get("use_personal") or data.get("dataset_id") == "personal-csv"
+                        or data.get("verification_status") == "personal_local")
+            source = "personal" if personal else "local"
+        config = {"strategy": spec.get("class_name"), "contract": contract, "symbol": spec.get("interval"),
+                      "dataSource": source,
                       "startDate": first.isoformat(), "endDate": last.isoformat(),
                       "capital": capital, "fee": (finite(spec.get("rate")) or 0) * 100,
                       "slip": (spec.get("slippage_rate") or 0) * 100 if "slippage_rate" in spec else None,
-                      "multiplier": spec.get("size"), "tick": spec.get("pricetick")}
+                      "multiplier": spec.get("size"), "tick": pricetick}
     executions = [
-        {"id": fill.get("id"), "orderid": fill.get("orderid"), "time": display_time(fill.get("time")),
+        {"id": fill.get("id"), "symbol": contract, "orderid": fill.get("orderid"), "time": display_time(fill.get("time")),
          "order_time": order_time(order_times, fill), "direction": fill.get("direction"), "offset": fill.get("offset"),
          "price": finite(fill.get("price")), "volume": finite(fill.get("volume"))}
         for fill in fills
     ]
     report = {"daily": daily, "annual": annual, "closed": closed or [], "fills": executions, "pairing_available": closed is not None,
-              "metrics": {key: finite(value) for key, value in metrics.items()}, "scope": scope, "config": config}
+              "metrics": {key: finite(value) for key, value in metrics.items()}, "scope": scope, "config": config,
+              "symbol": contract, "contract": contract, "pricetick": pricetick,
+              "quantity_step": finite(contract_spec.get("quantity_step"))}
     if replays is not None:
         report["replays"] = replays.trades
         for fill, row in zip(fills, executions):

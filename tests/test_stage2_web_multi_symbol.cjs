@@ -33,6 +33,7 @@ const liveCtx = {
   document: { documentElement: { dataset: {} } },
   URLSearchParams,
   WebSocket: FakeWS,
+  performance,
   crypto: require('node:crypto'),
   setTimeout, clearTimeout, setInterval, clearInterval,
 };
@@ -151,7 +152,7 @@ const indexHtml = fs.readFileSync(path.join(webDir, 'index.html'), 'utf8');
 const tickerSection = indexHtml.slice(indexHtml.indexOf('<section class="ticker"'), indexHtml.indexOf('</section>', indexHtml.indexOf('<section class="ticker"')) + 10);
 assert(indexHtml.includes('data-view="overview"'), 'Landing page should default to 3-zone overview');
 assert(indexHtml.includes('id="marketsView" class="markets-view"'));
-assert(indexHtml.includes('id="navHome"') && indexHtml.includes('id="backToMarketsBtn"'));
+assert(indexHtml.includes('id="viewToggle"') && terminalSrc.includes("$('viewToggle').addEventListener('click',toggleView)"));
 assert(!indexHtml.includes('symbol-modal-backdrop'));
 assert(!tickerSection.includes('id="marketsView"') && !tickerSection.includes('id="symbolList"'));
 assert(terminalSrc.includes('data-symbol-kline') && !terminalSrc.includes('data-symbol-detail'));
@@ -238,9 +239,11 @@ const wbDom = {
 };
 const confirmPrompts = [];
 const wbCtx = {
+  Event,
   window: { addEventListener() {} },
   mergePollFields: (a, b) => ({ ...(a || {}), ...(b || {}) }),
   document: {
+    addEventListener() {}, dispatchEvent() {},
     documentElement: { dataset: {} },
     body: { insertAdjacentHTML() {}, appendChild(box) { confirmPrompts.push(box._terms.textContent); } },
     activeElement: null,
@@ -331,8 +334,269 @@ assert.equal(wb.view(), 'REAL');
   assert(remoteSrc.includes('snapshot.symbol===next.symbol&&next.snapshot_seq<snapshot.snapshot_seq'));
   assert(remoteSrc.includes('workbench?.symbolChanged?.(snapshot.symbol)'));
 
+  await checkWorkbenchJobs();
+  await checkStrategyManager(remoteSrc);
+  checkStrategyLabels();
   console.log('Stage 2 multi-symbol Web UI checks passed!');
 })().catch(err => {
   console.error(err);
   process.exit(1);
 });
+
+async function checkWorkbenchJobs() {
+  const database = [
+    { symbol: 'BITGET_USDT-FUTURES_ETHUSDT', interval: '1m', count: 42, start: '2026-12-01', end: '2026-12-02' },
+    { symbol: 'BTCUSDT', interval: '1h', count: 12, start: '2026-12-03', end: '2026-12-04' },
+  ];
+  const overview = { status: 'ready', database, archives: { ADAUSDT: { exists: true } } };
+  const job = {
+    id: 'backtest-eth', kind: 'backtest', symbol: 'ETHUSDT', interval: '1m', class_name: 'TestStrategy',
+    state: 'succeeded', start: '2026-12-01T10:00:00Z', end: '2026-12-02T10:00:00Z', has_result: true,
+  };
+  const snap = {
+    ...fakeSnap, symbol: 'ETHUSDT', templates: [{ class_name: 'TestStrategy', title: 'Test strategy', defaults: { fixed_size: 1 } }],
+    symbols: [{ symbol: 'ETHUSDT', price_step: '0.01' }, { symbol: 'BTCUSDT' }],
+    instrument_specs: { BTCUSDT: { priceMultiplier: '0.1' } }, data_overview: overview,
+    jobs: [job, { id: 'batch', kind: 'data.sync_batch', state: 'running', progress: { done: 1, total: 3, current: 'ADAUSDT' } }],
+  };
+  for (const id of ['jobForm', 'jobSymbol', 'jobCoverage', 'jobClass', 'jobParameters', 'jobTick', 'jobSize',
+    'jobStart', 'jobEnd', 'jobInterval', 'jobCapital', 'jobFee', 'jobSlippage', 'jobSlippageRate',
+    'jobList', 'jobResult', 'exportBacktest', 'exportBacktestTrades', 'dataOverview', 'databaseOverview',
+    'syncBatch', 'importCsv', 'csvFile']) wbDom[id] = makeWbNode();
+  const values = { jobSymbol: 'ETHUSDT', jobClass: 'TestStrategy', jobStart: job.start, jobEnd: job.end,
+    jobInterval: '1m', jobCapital: '100000', jobFee: '0.0006', jobSize: '2', jobTick: '0.01',
+    jobSlippage: '0', jobSlippageRate: '0.2' };
+  for (const [id, value] of Object.entries(values)) wbDom[id].value = value;
+  const opened = [], issued = [], downloads = [];
+  const jobButton = { dataset: { job: job.id } };
+  let jobListWrites = 0, jobMarkup = '';
+  Object.defineProperty(wbDom.jobList, 'innerHTML', {
+    get: () => jobMarkup,
+    set: value => { jobListWrites++; jobMarkup = value; },
+  });
+  wbCtx.document.createComment = () => ({ isConnected: true, remove() { this.isConnected = false; } });
+  wbCtx.document.createElement = tag => {
+    if (tag === 'a') return { click() { downloads.push({ name: this.download, href: this.href }); } };
+    return { ...wbCtx.document.createComment(), setAttribute() {} };
+  };
+  wbCtx.Blob = Blob;
+  wbCtx.URL = { createObjectURL: blob => blob, revokeObjectURL() {} };
+  wbCtx.favoriteSymbols = new Set(['SOLUSDT', 'ETHUSDT']);
+  wbCtx.Option = function (text, value) { Object.assign(this, { text, value }); };
+  const region = { appendChild() {} };
+  wbDom.jobResult.appendChild = region.appendChild;
+  wbDom.databaseOverview.parentElement = region;
+  let refreshOverview;
+  wbDom.dataOverview.click = () => { refreshOverview = wbDom.dataOverview.onclick(); };
+  const addedSymbols = [];
+  wbDom.jobSymbol.add = option => addedSymbols.push(option.value);
+  const workbench = wbCtx.window.RemoteWorkbench.start({
+    snapshot: () => snap, render() {}, locked: () => false,
+    api: async (url, _method, payload) => {
+      if (url === '/v1/jobs/backtest-eth') return {
+        ...job, result: { symbol: 'ETHUSDT', statistics: {}, daily: [{ date: '2026-12-01' }], trades: [{ price: 3000 }], logs: [] },
+      };
+      assert.equal(payload.action, 'data.overview');
+      return { ...overview, context: { request_id: payload.request_id } };
+    },
+    issue: (action, data) => issued.push(JSON.parse(JSON.stringify({ action, ...data }))),
+  });
+  wbCtx.window.RemoteDesktop = { open: raw => opened.push(JSON.parse(raw)) };
+  for (const page of ['cta', 'backtest', 'data']) workbench.command({ action: 'nav', page });
+  assert.deepEqual(opened, ['cta', 'backtest', 'data'].map(page => ({ action: 'nav', page, view: 'PAPER', symbol: 'ETHUSDT' })));
+  delete wbCtx.window.RemoteDesktop;
+
+  workbench.command({ action: 'nav', page: 'backtest' });
+  assert.match(wbDom.workbenchBody.innerHTML, /合约乘数<input id="jobSize"[^>]*value="1"/);
+  assert.match(wbDom.workbenchBody.innerHTML, /滑点比例 %<input id="jobSlippageRate"[^>]*value="0"/);
+  assert.equal(wbDom.jobCoverage.textContent, '可用区间：2026-12-01 至 2026-12-02');
+  wbDom.jobTick.value = '0.02';
+  wbDom.jobTick.oninput();
+  workbench.project(snap);
+  assert.equal(wbDom.jobTick.value, '0.02');
+  assert.equal(wbDom.jobTick.dataset.manual, '1');
+  wbDom.jobSymbol.value = 'BTCUSDT';
+  wbDom.jobSymbol.onchange();
+  assert.equal(wbDom.jobTick.dataset.manual, '');
+  assert.equal(wbDom.jobTick.value, '0.1');
+  assert.equal(wbDom.jobCoverage.textContent, '暂无本地 1m 数据');
+  wbDom.jobSymbol.value = 'ETHUSDT';
+  wbDom.jobSymbol.onchange();
+  assert.equal(wbDom.jobTick.value, '0.01');
+  assert.match(wbDom.jobCoverage.textContent, /2026-12-01/);
+  const submit = () => wbDom.jobForm.onsubmit({ preventDefault() {} });
+  submit();
+  assert.deepEqual(issued[0].job, {
+    kind: 'backtest', symbol: 'ETHUSDT', interval: '1m', start: new Date(job.start).toISOString(), end: new Date(job.end).toISOString(),
+    class_name: 'TestStrategy', capital: 100000, rate: 0.0006, slippage: 0, size: 2, slippage_rate: 0.002,
+    pricetick: 0.01, parameters: { fixed_size: 1 },
+  });
+  wbDom.jobSlippage.value = '0.5';
+  submit();
+  assert.equal(issued.length, 1);
+  wbDom.jobSlippageRate.value = '0';
+  submit();
+  assert.equal(issued[1].job.slippage, 0.5);
+  assert(!Object.hasOwn(issued[1].job, 'slippage_rate'));
+  assert.match(wbDom.jobList.innerHTML, /ETHUSDT · backtest · TestStrategy · 1m · succeeded/);
+  assert.match(wbDom.jobList.innerHTML, /data\.sync_batch · running · 1\/3 · ADAUSDT/);
+  const jobListHandler = wbDom.jobList.onclick;
+  workbench.refreshDialog();
+  snap.jobs = snap.jobs.map(j => ({ ...j }));
+  workbench.refreshDialog();
+  assert.equal(jobListWrites, 1);
+  snap.jobs = [job, { ...snap.jobs[1], progress: { done: 2, total: 3, current: 'ETHUSDT' } }];
+  workbench.project(snap);
+  assert.equal(jobListWrites, 1);
+  workbench.refreshDialog();
+  assert.equal(jobListWrites, 2);
+  assert.match(wbDom.jobList.innerHTML, /running · 2\/3 · ETHUSDT/);
+  assert.equal(wbDom.jobList.onclick, jobListHandler);
+  jobListHandler({ target: { closest: selector => selector === '[data-job-cancel]' ? { dataset: { jobCancel: 'batch' } } : null } });
+  assert.deepEqual(issued.at(-1), { action: 'job.cancel', job_id: 'batch' });
+  jobListHandler({ target: { closest: selector => selector === '[data-job]' ? jobButton : null } });
+  await new Promise(setImmediate);
+  assert.match(wbDom.jobResult.innerHTML, /<h3>回测结果 · ETHUSDT · TestStrategy · .* 至 .*<\/h3>/);
+  wbDom.exportBacktest.onclick();
+  wbDom.exportBacktestTrades.onclick();
+  assert.deepEqual(downloads.map(file => file.name), ['backtest-ETHUSDT-daily.csv', 'backtest-ETHUSDT-trades.csv']);
+  assert.match(await downloads[1].href.text(), /"price","symbol"\r\n"3000","ETHUSDT"/);
+  wbDom.workbenchDialog.close();
+  snap.jobs = [job];
+  workbench.refreshDialog();
+  assert.equal(jobListWrites, 2);
+
+  snap.templates = [];
+  wbDom.jobClass.value = '';
+  workbench.command({ action: 'nav', page: 'backtest' });
+  assert.equal(wbDom.jobParameters.value, '{}');
+  assert.match(wbDom.workbenchBody.innerHTML, /type="submit" disabled/);
+
+  workbench.command({ action: 'nav', page: 'data' });
+  await refreshOverview;
+  const markup = wbDom.databaseOverview.innerHTML;
+  assert.match(markup, /<table>.*<th>合约<\/th><th>周期<\/th><th>K线数<\/th><th>开始<\/th><th>结束<\/th>/s);
+  assert.match(markup, /data-overview-symbol="ETHUSDT".*<td>42<\/td>/s);
+  assert.match(markup, /公共归档.*data-overview-symbol="ADAUSDT"/s);
+  wbDom.databaseOverview.onclick({ target: { closest: () => ({ dataset: { overviewSymbol: 'ADAUSDT' } }) } });
+  assert.equal(wbDom.jobSymbol.value, 'ADAUSDT');
+  assert.deepEqual(addedSymbols, ['ADAUSDT']);
+  wbDom.syncBatch.onclick();
+  assert.deepEqual(issued.at(-1), { action: 'job.start', job: { kind: 'data.sync_batch', symbols: ['SOLUSDT', 'ETHUSDT', 'BTCUSDT', 'ADAUSDT'] } });
+}
+
+async function checkStrategyManager(remoteSrc) {
+  const nodes = new Map();
+  const getNode = id => {
+    if (!nodes.has(id)) nodes.set(id, { ...makeWbNode(), value: '' });
+    return nodes.get(id);
+  };
+  const fixedSize = { dataset: { param: 'fixed_size' }, defaultValue: '0.001', value: '0.001' };
+  getNode('remoteTemplate').value = 'TestStrategy';
+  getNode('remoteParameters').querySelector = selector => selector === '[data-param="fixed_size"]' ? fixedSize : null;
+  let receiveSnapshot, symbolTraversals = 0;
+  const frames = [];
+  const storage = { getItem: () => null };
+  const context = {
+    Event, URLSearchParams, location: { protocol: 'http:', search: '' }, localStorage: storage, sessionStorage: storage,
+    requestAnimationFrame: callback => frames.push(callback),
+    receive: (_snapshot, healthy) => { context.document.documentElement.dataset.connected = String(healthy); },
+    window: {
+      addEventListener() {},
+      PaperStream: class {
+        constructor(onSnapshot) { receiveSnapshot = onSnapshot; this.connected = true; }
+        connect() {}
+      },
+    },
+    document: {
+      getElementById: getNode, querySelector: getNode, querySelectorAll: () => [], addEventListener() {}, dispatchEvent() {},
+      body: makeWbNode(), documentElement: { dataset: {}, classList: { add() {} } },
+    },
+  };
+  vm.runInNewContext(remoteSrc, context);
+  const remote = context.window.PaperRemote.start();
+  const strategies = [
+    { name: 'btc', symbol: 'BITGET_USDT-FUTURES_BTCUSDT.GLOBAL', state: 'RUNNING', variables: { trading: true } },
+    { name: 'eth', symbol: 'BITGET_USDT-FUTURES_ETHUSDT.GLOBAL', state: 'STOPPED', variables: {} },
+  ];
+  const snapshot = {
+    environment: 'PAPER', protocol_version: 1, generated_at: nowSec, market_fresh: true, recovery_blocked: true,
+    symbol: 'BTCUSDT', symbols: [{ symbol: 'BTCUSDT' }, { symbol: 'ETHUSDT' }], strategies,
+    positions: [{ id: 'pos-eth', symbol: 'ETHUSDT' }],
+    templates: [{ class_name: 'TestStrategy', title: 'Test', defaults: { fixed_size: 0.001 } }],
+    instrument_specs: {
+      BTCUSDT: { minOrderQty: '0.0001', quantityMultiplier: '0.0001', priceMultiplier: '0.1' },
+      ETHUSDT: { minOrderQty: '0.001', quantityMultiplier: '0.001', minOrderAmount: '5', priceMultiplier: '0.01' },
+    },
+    tickers: { ETHUSDT: { last: 3000 } },
+  };
+  const mapSymbols = snapshot.symbols.map;
+  snapshot.symbols.map = function (...args) { symbolTraversals++; return mapSymbols.apply(this, args); };
+  await receiveSnapshot(snapshot);
+  assert.equal(symbolTraversals, 0);
+  assert.equal(frames.length, 0);
+  remote.command(JSON.stringify({ action: 'nav', page: 'cta' }));
+  assert.equal(getNode('remoteManager').open, true);
+  assert.equal(getNode('remoteSelected').textContent, 'btc · BTCUSDT · RUNNING');
+  const filter = getNode('remoteInstanceSymbol');
+  assert.match(filter.innerHTML, /全部合约.*BTCUSDT.*ETHUSDT/);
+  filter.value = 'ETHUSDT';
+  filter.onchange();
+  assert.equal(getNode('remoteSelected').textContent, 'eth · ETHUSDT · STOPPED');
+  assert.match(getNode('remoteInstances').innerHTML, /data-instance="eth"/);
+  assert.doesNotMatch(getNode('remoteInstances').innerHTML, /data-instance="btc"/);
+  assert.equal(getNode('remoteRecovery').innerHTML, '');
+
+  const createSymbol = getNode('remoteSymbol');
+  createSymbol.value = 'ETHUSDT';
+  createSymbol.onchange();
+  assert.equal(fixedSize.value, '0.002');
+  assert.equal(getNode('remoteContractRules').textContent, '最小下单量 0.002 / 价格步长 0.01');
+  fixedSize.value = '0.015';
+  getNode('remoteParameters').oninput({ target: fixedSize });
+  createSymbol.value = 'BTCUSDT';
+  createSymbol.onchange();
+  assert.equal(fixedSize.value, '0.015');
+  assert.equal(getNode('remoteContractRules').textContent, '最小下单量 0.0001 / 价格步长 0.1');
+  assert.equal(symbolTraversals, 1);
+  await receiveSnapshot({ ...snapshot, symbols: [...snapshot.symbols, { symbol: 'SOLUSDT' }] });
+  assert.equal(frames.length, 1);
+  frames.shift()();
+  assert.match(createSymbol.innerHTML, /SOLUSDT/);
+  getNode('remoteManager').close();
+  await receiveSnapshot(snapshot);
+  assert.equal(symbolTraversals, 1);
+  assert.equal(frames.length, 0);
+}
+
+function checkStrategyLabels() {
+  const elements = {};
+  const getNode = id => (elements[id] ||= {
+    ...makeWbNode(), hidden: true, removeAttribute() {}, setAttribute() {},
+    listeners: {}, addEventListener(event, handler) { this.listeners[event] = handler; },
+  });
+  const context = vm.createContext({
+    URLSearchParams, location: { search: '' }, requestAnimationFrame() {},
+    window: { addEventListener() {} },
+    document: {
+      getElementById: getNode, querySelector: () => null, querySelectorAll: () => [],
+      documentElement: { dataset: {} }, addEventListener() {},
+    },
+    esc: String, setMarkup: (element, html) => { element.innerHTML = html; },
+  });
+  vm.runInContext(helperPrefix, context);
+  vm.runInContext(terminalSrc.slice(terminalSrc.indexOf('const shortStrategySymbol='), terminalSrc.indexOf('function readLayoutPreference(')), context);
+  vm.runInContext(`state.sidebar='strategy';
+    model = { strategies: [
+      { name: 'eth', symbol: 'BITGET_USDT-FUTURES_ETHUSDT.GLOBAL', variables: {}, parameters: {} },
+      { name: 'btc', symbol: 'BITGET_USDT-FUTURES_BTCUSDT.GLOBAL', variables: {}, parameters: {} },
+    ], marks: [{ strategy: 'old', symbol: 'SOLUSDT' }] }; renderStrategies();`, context);
+  assert.match(getNode('strategyDetails').innerHTML, /合约<\/span><b>ETHUSDT<\/b>/);
+  assert.match(getNode('runningStrategy').innerHTML, /eth · ETHUSDT.*btc · BTCUSDT/);
+  vm.runInContext("model.strategies[0].symbol = 'ADAUSDT'; renderStrategies();", context);
+  assert.match(getNode('runningStrategy').innerHTML, /eth · ADAUSDT/);
+
+  vm.runInContext(terminalSrc.slice(terminalSrc.indexOf('(function initChartScopeMenu()'), terminalSrc.indexOf('(function initIndicatorSettingsDialog()')), context);
+  getNode('chartScopeBtn').listeners.click();
+  assert.match(getNode('chartScopeMenu').innerHTML, /eth \(ADAUSDT\).*btc \(BTCUSDT\).*old \(SOLUSDT\)/);
+}

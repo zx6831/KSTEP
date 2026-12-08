@@ -15,6 +15,7 @@
   let dates=[], equity=[], drawdown=[], dailyPnlValues=[];
   let tradePreview={}, tradeMode='closed', tradeJob, pageRequest=0, page=1;
   let bridge, reportConfig, pairingAvailable=true, taskActive=false;
+  let symbolMeta={}, reportPriceStep, reportQuantityStep, configured=false;
   const esc=value=>String(value).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
 
   const beijing=value=>value?value.replace(/\+08:00$/,''):missing;
@@ -45,7 +46,7 @@
         const side=rawDirections[String(t.direction).toLowerCase()]||t.direction;
         const offset=rawOffsets[String(t.offset).toLowerCase()]||t.offset;
         return replayRow(t)+tradeIdCell(t.orderid)+cell(beijing(t.order_time))+cell(beijing(t.time))+
-          cell(side,'')+cell(offset,'')+cell(show(t.price,fmtPrice))+cell(t.volume)+cell(orderNumber(t.id))+'</tr>';
+          cell(side,'')+cell(offset,'')+cell(show(t.price,fmtPrice))+cell(show(t.volume,fmtQty))+cell(orderNumber(t.id))+'</tr>';
       }
       const side='<span class="'+(t.direction==='多头'?'side-long':'side-short')+'">'+esc(t.direction)+'</span>';
       return replayRow(t)+tradeIdCell(t.id)+cell(beijing(t.entry_order_time))+'<td>'+side+'</td>'+
@@ -115,7 +116,9 @@
       return;
     }
     const r=result||{}, daily=r.daily||[], metrics=r.metrics||{};
-    reportConfig=r.config;
+    reportConfig={...r.config,contract:r.config?.contract||r.contract||r.symbol||'BTCUSDT'};
+    reportPriceStep=r.pricetick||reportConfig?.tick;
+    reportQuantityStep=r.quantity_step;
     dates=daily.map(row=>new Date(row.date+'T00:00:00Z'));
     equity=daily.map(row=>row.balance);
     drawdown=daily.map(row=>row.drawdown);
@@ -184,11 +187,14 @@
   const sv=$('#performanceChart');
   const nf=v=>Number(v).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
   function fmtPrice(v){
-    const n=Number(v);
-    if(!Number.isFinite(n))return missing;
-    if(Math.abs(n)>=0.01||n===0)return nf(n);
-    const decimals=Math.min(12,Math.max(4,Math.ceil(-Math.log10(Math.abs(n)))+4));
-    return n.toFixed(decimals).replace(/(\.\d*?[1-9])0+$/,'$1').replace(/\.0+$/,'');
+    const step=reportPriceStep||symbolMeta[reportConfig?.contract]?.price_step;
+    return TradeReplay.formatPrice(v,step);
+  }
+  function fmtQty(v){
+    const step=reportQuantityStep||symbolMeta[reportConfig?.contract]?.quantity_step;
+    const decimals=step?TradeReplay.decimalPlaces(step):12;
+    const formatted=v.toLocaleString('en-US',{maximumFractionDigits:Math.min(decimals, 12),useGrouping:false});
+    return v!==0&&Number(formatted)===0?v.toExponential():formatted;
   }
   function drawChart(){
     drawPerformanceChart($('#chartHolder'), {dates, equity, drawdown, dailyPnlValues, visible, range});
@@ -320,7 +326,8 @@
     const modified=reportConfig&&Object.entries(config).some(([key,value])=>{
       const saved=reportConfig[key];
       if(saved===null||saved===undefined)return false;
-      return typeof saved==='number'?value===''||Math.abs(saved-Number(value))>1e-10:String(saved)!==value;
+      if(typeof saved!=='number')return String(saved)!==value;
+      return value===''||Math.abs(saved-Number(value))>Math.abs(saved)*1e-12;
     });
     status(modified?'参数已修改；报告仍显示上一次结果':'',modified);
   }
@@ -333,18 +340,25 @@
   }
   function renderHistory(items){
     historyItems=Array.isArray(items)?items:[];
+    const filter=$('#historySymbolFilter'), selected=filter.value;
+    const symbols=[...new Set(historyItems.map(item=>item.symbol||'BTCUSDT'))].sort();
+    filter.replaceChildren(new Option('全部合约',''),...symbols.map(symbol=>new Option(symbol,symbol)));
+    filter.value=symbols.includes(selected)?selected:'';
+    filter.disabled=!symbols.length;
+    const visibleItems=historyItems.filter(item=>!filter.value||(item.symbol||'BTCUSDT')===filter.value);
     const list=$('#historyList');list.replaceChildren();
-    if(!historyItems.length){
+    if(!visibleItems.length){
       const empty=document.createElement('div');empty.className='history-empty';empty.textContent='暂无本地回测记录';list.append(empty);return;
     }
-    historyItems.forEach(item=>{
+    visibleItems.forEach(item=>{
       const button=document.createElement('button');button.type='button';button.className='history-item';button.dataset.job=item.job_id;button.dataset.motionCard='';
       const main=document.createElement('span');main.className='history-main';
       const name=document.createElement('span');name.className='history-name';name.textContent=item.strategy||'回测结果';
+      const badge=document.createElement('span');badge.className='history-symbol';badge.textContent=item.symbol||'BTCUSDT';
       const meta=document.createElement('span');meta.className='history-meta';meta.textContent=[item.start+' 至 '+item.end+'（不含）',item.interval].filter(Boolean).join(' · ');
       const time=document.createElement('span');time.className='history-time';
       time.textContent=new Date(item.finished_at*1000).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false});
-      main.append(name,meta);button.append(main,time);
+      main.append(name,badge,meta);button.append(main,time);
       button.addEventListener('click',()=>{
         if(!bridge||restoring||taskActive)return;
         restoring=true;updateReportLoading();bridge.restoreHistory(item.job_id);
@@ -365,17 +379,36 @@
     else configChanged();
   }
   function setConfig(config){
+    const previous=configured?formConfig():null;
+    const previousTick=symbolMeta[previous?.contract]?.price_step;
+    symbolMeta=config.symbolMeta||{};
     const strategy=$('#strategy');
-    strategy.replaceChildren(...(config.strategies||[]).map(name=>new Option(name,name)));
+    const strategies=config.strategies||[];
+    strategy.replaceChildren(...strategies.map(name=>new Option(name,name)));
     const contract=$('#contract');
     const symbols=config.symbols?.length?config.symbols:['BTCUSDT'];
     contract.replaceChildren(...symbols.map(sym=>new Option(sym+' · 永续',sym)));
-    for(const [key,value] of Object.entries(config.values||{})){
+    const values={...config.values,...previous};
+    const requested=config.selectContract||values.contract;
+    values.contract=symbols.includes(requested)?requested:symbols[0];
+    if(!strategies.includes(values.strategy))values.strategy=config.values?.strategy||strategies[0]||'';
+    for(const [key,value] of Object.entries(values)){
       const node=$('#'+key);if(node)node.value=value;
     }
+    const switched=Boolean(previous&&previous.contract!==values.contract);
+    const newTick=symbolMeta[values.contract]?.price_step;
+    const followTick=!previous||switched||(previousTick!==newTick&&Number(previous.tick)===previousTick);
+    updateContract(followTick);
+    configured=true;
+  }
+  function updateContract(useInstrumentTick=false){
+    const meta=symbolMeta[$('#contract').value]||{};
+    if(useInstrumentTick&&meta.price_step>0)$('#tick').value=meta.price_step;
     configChanged();
   }
   $$('.param-content input,.param-content select').forEach(el=>el.addEventListener('input',configChanged));
+  $('#contract').addEventListener('change',()=>updateContract(true));
+  $('#historySymbolFilter').addEventListener('change',()=>renderHistory(historyItems));
   const costToggle=$('#costToggle');
   costToggle.addEventListener('click',()=>{
     const expanded=costToggle.getAttribute('aria-expanded')==='true';

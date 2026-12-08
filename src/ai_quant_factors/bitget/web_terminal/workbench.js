@@ -4,6 +4,8 @@ window.RemoteWorkbench={start(ctx){
   let view='PAPER',input={mode:'crossed',type:'limit',operation:'open',quantity:'',price:''},quote=null,queryTimer,requestNo=0,filter='';
   let management=null,analysis=null,currentJob=null,viewGeneration=0;
   let settingsSignature='',settingsPending=false,previewPending=false;
+  let realFills=null,realMarks=null,realMarksSymbol=null;
+  const emptyRows=[],emptyRealAccount={currency:'USD'},jobsByList=new WeakMap(),coverageByHint=new WeakMap();
   let realSummary={};
   const serverNow=()=>ctx.serverNow ? ctx.serverNow() : Date.now()/1000;
   function readReal(snapshot,now=serverNow()){
@@ -29,6 +31,7 @@ window.RemoteWorkbench={start(ctx){
   window.addEventListener('paper-command-result',e=>{if($('workbenchDialog').open)$('workbenchMessage').textContent=e.detail.result?.message||e.detail.state;});
   const raw=()=>ctx.snapshot();
   const activeSymbol=()=>raw()?.symbol||'BTCUSDT';
+  const shortSymbol=sym=>String(sym??'').replace(/^BITGET_USDT-FUTURES_/,'').replace(/\.GLOBAL$/,'');
   const baseCoin=sym=>String(sym||'BTCUSDT').replace(/USDT$/i,'')||'BTC';
   const currentTicketSymbol=()=>((input.operation==='close'&&((view==='REAL'?readReal(raw()).positions:raw()?.positions)||[]).find(p=>p.id===input.positionId)?.symbol)||activeSymbol());
   function confirmOperation(text){
@@ -80,7 +83,10 @@ window.RemoteWorkbench={start(ctx){
     $('workbenchTitle').textContent=title;
     $('workbenchBody').innerHTML=body;
     $('workbenchMessage').textContent='';
-    if(!box.open)box.showModal();
+    if(!box.open){
+      box.showModal();
+      document.dispatchEvent(new Event('workbench:page-opened'));
+    }
     const input=[...box.querySelectorAll('input:not([type=hidden]):not([type=radio]):not([type=checkbox]),select,textarea')]
       .find(node=>!node.disabled&&node.getClientRects().length);
     (input||$('workbenchDismiss')).focus({preventScroll:true});
@@ -98,7 +104,7 @@ window.RemoteWorkbench={start(ctx){
   }
   const label=(text,element)=>`<label>${text}${element}</label>`;
   const field=(id,value,type='number',extra='')=>`<input id="${id}" type="${type}" value="${esc(value)}" ${extra}>`;
-  function table(rows,columns){return `<div class="workbench-scroll"><table><thead><tr>${columns.map(([k,t])=>`<th>${esc(t)}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${columns.map(([k,t])=>`<td>${esc(row[k])}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="${columns.length}">暂无数据</td></tr>`}</tbody></table></div>`;}
+  function table(rows,columns){return `<div class="workbench-scroll"><table><thead><tr>${columns.map(([,t])=>`<th>${esc(t)}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${columns.map(([k,,render])=>`<td>${render?render(row[k]):esc(row[k])}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="${columns.length}">暂无数据</td></tr>`}</tbody></table></div>`;}
   function download(name,rows){
     if(!rows.length){message('没有可导出的数据');return;}
     const keys=Object.keys(rows[0]),cell=v=>'"'+String(v??'').replaceAll('"','""')+'"';
@@ -419,45 +425,151 @@ window.RemoteWorkbench={start(ctx){
     finally{transferHistoryLoading.finish();}
   }
   function jobForm(kind){
-    const s=raw(),now=new Date(),start=new Date(now-86400000*3),stamp=d=>d.toISOString().slice(0,16);
-    const templates=s.templates.map(t=>`<option value="${esc(t.class_name)}">${esc(t.title)}</option>`).join('');
-    const syms=(Array.isArray(s.symbols)&&s.symbols.length?s.symbols.map(item=>item.symbol):[activeSymbol()]).filter(Boolean);
+    const s=raw(),now=new Date(),start=new Date(now-86400000*3);
+    const stamp=d=>new Date(d-d.getTimezoneOffset()*60000).toISOString().slice(0,16);
+    const templates=s?.templates||[];
+    const templateOptions=templates.map(t=>`<option value="${esc(t.class_name)}">${esc(t.title)}</option>`).join('');
     const curSym=activeSymbol();
-    const tickFor=sym=>{const item=s.symbols?.find?.(x=>x.symbol===sym);return Number(item?.price_step||s.instrument_specs?.[sym]?.priceMultiplier)||0.1;};
-    const symOpts=syms.map(sym=>`<option value="${esc(sym)}"${sym===curSym?' selected':''}>${esc(sym)}</option>`).join('');
-    dialog(kind==='backtest'?'CTA 回测':'历史数据管理',`<p>任务在后台独立进程运行，关闭GUI仍继续；支持取消。</p><form id="jobForm">${label('交易合约',`<select id="jobSymbol">${symOpts}</select>`)}${label('周期','<select id="jobInterval"><option value="1m">1分钟</option><option value="1h">1小时</option></select>')}${label('开始时间（本机时间）',field('jobStart',stamp(start),'datetime-local'))}${label('结束时间（本机时间）',field('jobEnd',stamp(now),'datetime-local'))}${kind==='backtest'?label('策略模板',`<select id="jobClass">${templates}</select>`)+label('初始资金',field('jobCapital',100000))+label('手续费率',field('jobFee',.0006,'number','step="any"'))+label('滑点',field('jobSlippage',0))+label('最小价格变动',field('jobTick',tickFor(curSym),'number','step="any"'))+label('策略参数 JSON','<textarea id="jobParameters" rows="5"></textarea>'):'<div class="workbench-actions"><button type="button" data-data-job="data.query">查看历史</button><button type="button" data-data-job="data.download">下载真实历史</button><button type="button" data-data-job="data.sync">归档同步到后台数据库</button><button type="button" data-data-job="data.delete">删除后台所选周期</button><button type="button" id="importCsv">导入CSV</button><button type="button" id="dataOverview">刷新数据库总览</button></div><input id="csvFile" type="file" accept=".csv" hidden><pre id="databaseOverview"></pre>'}${kind==='backtest'?'<button type="submit">开始回测</button>':''}</form><div id="jobList"></div><section id="jobResult"></section>`);
-    const base=()=>({kind,symbol:$('jobSymbol')?.value||activeSymbol(),interval:$('jobInterval').value,start:new Date($('jobStart').value).toISOString(),end:new Date($('jobEnd').value).toISOString()});
+    const syms=new Set([...(s?.symbols||[]).map(item=>item.symbol).filter(Boolean),curSym]);
+    const tickFor=sym=>{
+      const latest=raw(),item=latest?.symbols?.find(row=>row.symbol===sym);
+      return Number(item?.price_step||latest?.instrument_specs?.[sym]?.priceMultiplier)||0.1;
+    };
+    const symOpts=[...syms].map(sym=>`<option value="${esc(sym)}"${sym===curSym?' selected':''}>${esc(sym)}</option>`).join('');
+    const backtestFields=label('策略模板',`<select id="jobClass">${templateOptions}</select>`)+
+      label('初始资金',field('jobCapital',100000))+
+      label('手续费率',field('jobFee',.0006,'number','step="any"'))+
+      label('滑点',field('jobSlippage',0,'number','step="any" min="0"'))+
+      label('滑点比例 %',field('jobSlippageRate',0,'number','step="any" min="0"'))+
+      label('合约乘数',field('jobSize',1,'number','step="any" min="0" required'))+
+      label('最小价格变动',field('jobTick',tickFor(curSym),'number','step="any" min="0"'))+
+      label('策略参数 JSON','<textarea id="jobParameters" rows="5"></textarea>');
+    const dataActions=`<div class="workbench-actions">
+      <button type="button" data-data-job="data.query">查看历史</button><button type="button" data-data-job="data.download">下载真实历史</button>
+      <button type="button" data-data-job="data.sync">归档同步到后台数据库</button><button type="button" data-data-job="data.delete">删除后台所选周期</button>
+      <button type="button" id="syncBatch">批量同步全部自选/已有币种</button><button type="button" id="importCsv">导入CSV</button>
+      <button type="button" id="dataOverview">刷新数据库总览</button></div><input id="csvFile" type="file" accept=".csv" hidden><div id="databaseOverview"></div>`;
+    dialog(kind==='backtest'?'CTA 回测':'历史数据管理',`<p>任务在后台独立进程运行，关闭GUI仍继续；支持取消。</p><form id="jobForm">
+      ${label('交易合约',`<select id="jobSymbol"${kind==='backtest'?' aria-describedby="jobCoverage"':''}>${symOpts}</select>`)}
+      ${kind==='backtest'?'<small id="jobCoverage" role="status"></small>':''}
+      ${label('周期','<select id="jobInterval"><option value="1m">1分钟</option><option value="1h">1小时</option></select>')}
+      ${label('开始时间（本机时间）',field('jobStart',stamp(start),'datetime-local'))}${label('结束时间（本机时间）',field('jobEnd',stamp(now),'datetime-local'))}
+      ${kind==='backtest'?backtestFields+`<button type="submit"${templates.length?'':' disabled'}>开始回测</button>`:dataActions}
+      </form><div id="jobList"></div><section id="jobResult"></section>`);
+    const symbolSelect=$('jobSymbol');
+    const base=()=>({kind,symbol:symbolSelect.value||activeSymbol(),interval:$('jobInterval').value,
+      start:new Date($('jobStart').value).toISOString(),end:new Date($('jobEnd').value).toISOString()});
     if(kind==='backtest'){
-      const defaults=()=>{$('jobParameters').value=JSON.stringify(s.templates.find(t=>t.class_name===$('jobClass').value).defaults,null,2);};defaults();$('jobClass').onchange=defaults;
-      if($('jobTick'))$('jobTick').oninput=()=>{if($('jobTick'))$('jobTick').dataset.manual='1';};
-      if($('jobSymbol'))$('jobSymbol').onchange=()=>{if($('jobTick')&&!$('jobTick').dataset.manual)$('jobTick').value=String(tickFor($('jobSymbol').value));};
-      $('jobForm').onsubmit=e=>{e.preventDefault();try{ctx.issue('job.start',{job:{...base(),class_name:$('jobClass').value,capital:Number($('jobCapital').value),rate:Number($('jobFee').value),slippage:Number($('jobSlippage').value),pricetick:Number($('jobTick')?.value||tickFor($('jobSymbol')?.value||curSym)),parameters:JSON.parse($('jobParameters').value)}});}catch(error){message(error.message);}};
+      const jobClass=$('jobClass'),jobTick=$('jobTick');
+      const defaults=()=>{
+        const tpl=templates.find(t=>t.class_name===jobClass.value);
+        $('jobParameters').value=JSON.stringify(tpl?.defaults||{},null,2);
+      };
+      defaults();jobClass.onchange=defaults;
+      jobTick.oninput=()=>{jobTick.dataset.manual='1';};
+      symbolSelect.onchange=()=>{
+        jobTick.dataset.manual='';
+        jobTick.value=String(tickFor(symbolSelect.value));
+        updateJobCoverage();
+      };
+      updateJobCoverage();
+      $('jobForm').onsubmit=e=>{
+        e.preventDefault();
+        try{
+          if(!jobClass.value)throw Error('请选择策略模板');
+          const size=Number($('jobSize').value),slippage=Number($('jobSlippage').value);
+          const slippageRate=Number($('jobSlippageRate').value)/100;
+          if(size<=0)throw Error('合约乘数必须大于0');
+          if(slippage&&slippageRate)throw Error('滑点与滑点比例只能填写一项');
+          ctx.issue('job.start',{job:{...base(),class_name:jobClass.value,capital:Number($('jobCapital').value),
+            rate:Number($('jobFee').value),slippage,size,...(slippage?{}:{slippage_rate:slippageRate}),
+            pricetick:Number(jobTick.value||tickFor(symbolSelect.value)),parameters:JSON.parse($('jobParameters').value)}});
+        }catch(error){message(error.message);}
+      };
     }else{
       document.querySelectorAll('[data-data-job]').forEach(b=>b.onclick=()=>{const action=b.dataset.dataJob,targetSym=$('jobSymbol')?.value||activeSymbol();if(action==='data.delete'&&!confirm(`确认删除后台数据库 ${targetSym} 所选周期全部记录？公共归档将保留。`))return;ctx.issue('job.start',{job:{...base(),kind:action,confirmed:action==='data.delete'}});});
-      $('dataOverview').onclick=async()=>{
-        const output=$('databaseOverview'),button=$('dataOverview');
+      const output=$('databaseOverview'),button=$('dataOverview');
+      let overview=s?.data_overview;
+      output.onclick=e=>{
+        const target=e.target.closest('[data-overview-symbol]');
+        if(!target)return;
+        const sym=target.dataset.overviewSymbol;
+        if(!syms.has(sym)){symbolSelect.add(new Option(sym,sym));syms.add(sym);}
+        symbolSelect.value=sym;
+      };
+      $('syncBatch').onclick=()=>{
+        const favorites=typeof favoriteSymbols==='undefined'?[]:[...favoriteSymbols];
+        const latest=raw()?.data_overview;
+        const available=(latest?.updated_at??0)>(overview?.updated_at??0)?latest:overview;
+        const symbols=[...new Set([...favorites,...overviewRows(available).map(row=>row.symbol)].filter(Boolean))];
+        if(symbols.length)ctx.issue('job.start',{job:{kind:'data.sync_batch',symbols}});
+        else message('暂无自选或已有历史数据的合约');
+      };
+      if(overview?.status==='ready'||overviewRows(overview).length)renderOverview(output,overview);
+      button.onclick=async()=>{
         const loading=waitIn(output.parentElement,output.textContent.trim()?null:'rows');
         button.disabled=true;
-        try{const result=await query('data.overview');if(loading.active())output.textContent=JSON.stringify(result,null,2);}
+        try{
+          const result=await query('data.overview');
+          if(loading.active()){overview=result;renderOverview(output,overview);}
+        }
         catch(error){if(loading.active())message(error.message);}
         finally{loading.finish();button.disabled=false;}
       };
       $('importCsv').onclick=()=>$('csvFile').click();$('csvFile').onchange=async()=>{const file=$('csvFile').files[0];if(file){const targetSpec={...base(),kind:'data.import'};try{const response=await fetch('/v1/imports?paper_account='+encodeURIComponent(raw().account_id||'SIM'),{method:'POST',credentials:'same-origin',headers:{'Content-Type':'text/csv','X-Paper-Client':'terminal-v1'},body:file});const result=await response.json();if(!response.ok)throw Error(result.detail);ctx.issue('job.start',{job:{...targetSpec,upload_id:result.upload_id}});}catch(error){message(error.message);}}};
-      $('dataOverview').click();
+      button.click();
     }
     updateJobs();
   }
+  function updateJobCoverage(){
+    const hint=$('jobCoverage');
+    if(!hint)return;
+    const sym=$('jobSymbol').value,rows=raw()?.data_overview?.database||emptyRows;
+    const previous=coverageByHint.get(hint);
+    if(previous?.rows===rows&&previous.sym===sym)return;
+    coverageByHint.set(hint,{rows,sym});
+    const coverage=rows.find(row=>shortSymbol(row.symbol)===sym&&row.interval==='1m'&&row.start&&row.end);
+    const text=coverage?`可用区间：${coverage.start} 至 ${coverage.end}`:'暂无本地 1m 数据';
+    if(hint.textContent!==text)hint.textContent=text;
+  }
+  function overviewRows(overview){
+    const database=(overview?.database||[]).map(row=>({...row,symbol:shortSymbol(row.symbol)}));
+    const archiveMap={...(overview?.archive?.exists?{BTCUSDT:overview.archive}:{}),...overview?.archives};
+    const archives=Object.entries(archiveMap).filter(([,row])=>row.exists!==false)
+      .map(([sym,row])=>({interval:'—',count:'—',start:'—',end:'—',...row,symbol:shortSymbol(sym),archive:true}));
+    return [...database,...archives];
+  }
+  function renderOverview(output,overview){
+    const rows=overviewRows(overview);
+    const columns=[['symbol','合约',sym=>`<button type="button" data-overview-symbol="${esc(sym)}">${esc(sym)}</button>`],
+      ['interval','周期'],['count','K线数'],['start','开始'],['end','结束']];
+    output.innerHTML=`<h3>后台数据库</h3>${table(rows.filter(row=>!row.archive),columns)}
+      <h3>公共归档</h3>${table(rows.filter(row=>row.archive),columns)}`;
+  }
   function updateJobs(){
-    if(!$('jobList'))return;
-    const jobs=raw()?.jobs||[];
-    $('jobList').innerHTML=jobs.map(j=>`<button type="button" data-job="${esc(j.id)}">${esc(j.kind)} · ${esc(j.state)}</button>${j.state==='running'?`<button type="button" data-job-cancel="${esc(j.id)}">取消任务</button>`:''}`).join('');
-    document.querySelectorAll('[data-job]').forEach(b=>b.onclick=()=>{currentJob=b.dataset.job;showResult();});
-    document.querySelectorAll('[data-job-cancel]').forEach(b=>b.onclick=()=>ctx.issue('job.cancel',{job_id:b.dataset.jobCancel}));
+    const list=$('jobList');
+    if(!list||!$('workbenchDialog').open)return;
+    const jobs=raw()?.jobs||emptyRows,previous=jobsByList.get(list);
+    if(previous?.jobs===jobs)return;
+    const markup=jobs.map(j=>{
+      const progress=j.progress?.total?`${j.progress.done??0}/${j.progress.total}`:'';
+      const caption=[shortSymbol(j.symbol||j.vt_symbol),j.kind,j.class_name,j.interval,j.state,progress,j.progress?.current].filter(Boolean).join(' · ');
+      return `<button type="button" data-job="${esc(j.id)}">${esc(caption)}</button>${j.state==='running'?`<button type="button" data-job-cancel="${esc(j.id)}">取消任务</button>`:''}`;
+    }).join('');
+    if(!previous){
+      list.onclick=e=>{
+        const cancel=e.target.closest('[data-job-cancel]'),job=e.target.closest('[data-job]');
+        if(cancel)ctx.issue('job.cancel',{job_id:cancel.dataset.jobCancel});
+        if(job){currentJob=job.dataset.job;showResult();}
+      };
+    }
+    if(previous?.markup!==markup)list.innerHTML=markup;
+    jobsByList.set(list,{jobs,markup});
     if(currentJob)showResult();
   }
   async function showResult(){
-    let job=raw().jobs.find(j=>j.id===currentJob);if(!job)return;
-    const key=job.id+job.state;
+    let job=raw()?.jobs?.find(j=>j.id===currentJob);if(!job)return;
+    const key=JSON.stringify([job.id,job.state,job.has_result,job.error]);
     if($('jobResult').dataset.key===key)return;$('jobResult').dataset.key=key;
     if(job.has_result){
       const output=$('jobResult');
@@ -473,12 +585,18 @@ window.RemoteWorkbench={start(ctx){
       return;
     }
     if(r.statistics){
-      $('jobResult').innerHTML=`<h3>回测结果</h3><p>原生 CTA 历史引擎；不包含普通PAPER保证金/强平模型。</p><div class="workbench-summary">${Object.entries(r.statistics).map(([k,v])=>`<span>${esc(k)}<b>${esc(v)}</b></span>`).join('')}</div><h3>逐日收益</h3>${table(r.daily,[['date','日期'],['net_pnl','净盈亏'],['balance','权益'],['drawdown','回撤']])}<h3>成交</h3>${table(r.trades,[['time','时间'],['direction','方向'],['offset','开平'],['price','价格'],['volume','数量']])}<button id="exportBacktest">导出逐日CSV</button><button id="exportBacktestTrades">导出成交CSV</button><details><summary>回测日志</summary><pre>${esc(r.logs.join('\n'))}</pre></details>`;
-      $('exportBacktest').onclick=()=>download('backtest-daily.csv',r.daily);$('exportBacktestTrades').onclick=()=>download('backtest-trades.csv',r.trades);
+      const sym=shortSymbol(r.symbol||job.symbol||job.vt_symbol);
+      const dateRange=job.start&&job.end?`${new Date(job.start).toLocaleString('zh-CN',{hour12:false})} 至 ${new Date(job.end).toLocaleString('zh-CN',{hour12:false})}`:'';
+      const heading=['回测结果',sym,job.class_name,dateRange].filter(Boolean).join(' · ');
+      const trades=r.trades.map(row=>({...row,symbol:row.symbol||sym}));
+      $('jobResult').innerHTML=`<h3>${esc(heading)}</h3><p>原生 CTA 历史引擎；不包含普通PAPER保证金/强平模型。</p><div class="workbench-summary">${Object.entries(r.statistics).map(([k,v])=>`<span>${esc(k)}<b>${esc(v)}</b></span>`).join('')}</div><h3>逐日收益</h3>${table(r.daily,[['date','日期'],['net_pnl','净盈亏'],['balance','权益'],['drawdown','回撤']])}<h3>成交</h3>${table(trades,[['symbol','合约'],['time','时间'],['direction','方向'],['offset','开平'],['price','价格'],['volume','数量']])}<button id="exportBacktest">导出逐日CSV</button><button id="exportBacktestTrades">导出成交CSV</button><details><summary>回测日志</summary><pre>${esc(r.logs.join('\n'))}</pre></details>`;
+      const csvPrefix=sym?`backtest-${sym}`:'backtest';
+      $('exportBacktest').onclick=()=>download(`${csvPrefix}-daily.csv`,r.daily);
+      $('exportBacktestTrades').onclick=()=>download(`${csvPrefix}-trades.csv`,trades);
     }else if(r.bars){
       const sym=r.symbol||activeSymbol();
       $('jobResult').innerHTML=`<h3>历史K线 ${r.count} 根 · ${esc(sym)} · ${esc(r.source)}</h3>${table(r.bars,[['time','UTC秒'],['open','开'],['high','高'],['low','低'],['close','收'],['volume','量']])}<button id="exportBars">导出CSV</button><button id="useHistoryChart">在当前图表查看</button>`;
-      $('exportBars').onclick=()=>download(`${sym.toLowerCase()}-bars.csv`,r.bars.map(b=>({symbol:sym,...b})));$('useHistoryChart').onclick=async()=>{try{window.__remoteHistoryBars={symbol:sym,bars:r.bars,period:r.interval};if(sym&&sym!==raw()?.symbol&&typeof ctx.selectSymbol==='function')await ctx.selectSymbol(sym);document.documentElement.dataset.view='chart';state.expanded=true;bars=r.bars;ctx.render();renderCharts();$('workbenchDialog').close();}catch(error){message(error.message);}};
+      $('exportBars').onclick=()=>download(`${sym.toLowerCase()}-bars.csv`,r.bars.map(b=>({symbol:sym,...b})));$('useHistoryChart').onclick=async()=>{try{window.__remoteHistoryBars={symbol:sym,bars:r.bars,period:r.interval};if(sym&&sym!==raw()?.symbol&&typeof ctx.selectSymbol==='function')await ctx.selectSymbol(sym);document.documentElement.dataset.view='chart';state.expanded=true;bars=r.bars;ctx.render();$('workbenchDialog').close();}catch(error){message(error.message);}};
     }else $('jobResult').textContent=JSON.stringify(r,null,2);
   }
   function project(s){
@@ -486,16 +604,18 @@ window.RemoteWorkbench={start(ctx){
       view==='REAL'?s.real_account?.settings:s.paper_management?.settings]);
     if(settingsSignature&&signature!==settingsSignature){quote=null;settingsPending=true;requestPreview();}
     settingsSignature=signature;
-    updateJobs();
     const {real,ready,positions}=readReal(s);
-    if($('realStatus')){$('realStatus').textContent=real.status||'DISCONNECTED';$('realError').textContent=real.error||'';}
-    updateRealSummary(real,ready);
     if(view==='REAL'){
       const positionsKnown=positions!==null,ordersKnown=ready&&Array.isArray(real.orders),
         fillsKnown=ready&&Array.isArray(real.fills);
-      return {...s,environment:'REAL',account_id:real.account_id,accountGeneration:real.generation,route:'BITGET',guard:['REAL',s.engine_epoch,real.account_id],account:ready&&real.account||{currency:'USD'},
-        positions:positions??[],positionsKnown,orders:ordersKnown?real.orders:[],ordersKnown,fills:fillsKnown?real.fills:[],fillsKnown,
-        marks:fillsKnown?real.fills.filter(f=>f.time).map(f=>({symbol:f.symbol||s.symbol,time:Date.parse(f.time)/1000,price:f.price,buy:f.buy,strategy:'REAL',route:'BITGET'})):null,
+      const fills=fillsKnown?real.fills:null;
+      if(fills!==realFills||s.symbol!==realMarksSymbol){
+        realFills=fills;realMarksSymbol=s.symbol;
+        realMarks=fills?.filter(f=>f.time).map(f=>({symbol:f.symbol||s.symbol,time:Date.parse(f.time)/1000,price:f.price,buy:f.buy,strategy:'REAL',route:'BITGET'}))??null;
+      }
+      return {...s,environment:'REAL',account_id:real.account_id,accountGeneration:real.generation,route:'BITGET',guard:['REAL',s.engine_epoch,real.account_id],account:ready&&real.account||emptyRealAccount,
+        positions:positions??emptyRows,positionsKnown,orders:ordersKnown?real.orders:emptyRows,ordersKnown,fills:fills??emptyRows,fillsKnown,
+        marks:realMarks,
         logs:real.logs||[],paper_management:null,recovery_blocked:false,recovery_reason:'',templates:[],paper_readiness:null,
         fundingAccount:real.funding_account,manualTransfers:real.manual_transfers,strategies:real.strategies||[],form:{...input,...(quote?.form||{}),leverage:quote?.form?.leverage||'—',quantityStep:quote?.form?.quantityStep||s.instrument_specs?.[s.symbol]?.quantityMultiplier||'0.0001',pending:settingsPending,enabled:!settingsPending&&!!real.manual_trading?.enabled&&ready&&!!quote?.form?.enabled},read_only:false};
     }
@@ -506,8 +626,21 @@ window.RemoteWorkbench={start(ctx){
       form:{...s.form,...(quote||{}),...input,price:input.price||qPrice||(sameSym?s.form.price:''),closePosition:input.positionId||null,
             pending:settingsPending,enabled:!ctx.locked()&&!settingsPending&&s.form.enabled&&(!s.recovery_blocked||input.operation==='close')}};
   }
+  function refreshDialog(){
+    if(!$('workbenchDialog').open)return;
+    updateJobCoverage();
+    updateJobs();
+    if($('realStatus')){
+      const {real,ready}=readReal(raw());
+      const status=real.status||'DISCONNECTED',error=real.error||'';
+      if($('realStatus').textContent!==status)$('realStatus').textContent=status;
+      if($('realError').textContent!==error)$('realError').textContent=error;
+      updateRealSummary(real,ready);
+    }
+  }
   function lock(){
     const readonly=false,connected=document.documentElement.dataset.connected==='true';
+    if(connected&&($('workbenchDialog').open||$('remoteManager')?.open))return;
     const {real,ready,positions}=readReal(raw());
     const sidebarOpen=!$('tradeSidebar')?.inert;
     const actions='#bottomPanels:not([inert]) :is([data-adjust],[data-close],[data-cancel]),.orders-panel :is([data-cancel],.link-btn)';
@@ -515,7 +648,6 @@ window.RemoteWorkbench={start(ctx){
     document.querySelectorAll(actions).forEach(e=>e.disabled=readonly||!connected||
       (view==='REAL'&&(e.hasAttribute('data-cancel')?(!ready||!Array.isArray(real.orders)):positions===null)));
     if(sidebarOpen&&(readonly||!connected||ctx.locked()))document.querySelectorAll('#longAction,#shortAction').forEach(e=>e.disabled=true);
-    $('editRemoteStrategy').disabled=readonly||!connected||ctx.locked();
     $('accountRoute').disabled=false;$('accountRoute').title='切换本窗口账户视图';
     document.documentElement.dataset.accountView=view;
     if(view==='REAL'){
@@ -527,7 +659,6 @@ window.RemoteWorkbench={start(ctx){
       document.querySelectorAll('#bottomPanels:not([inert]) [data-close]').forEach(e=>{e.disabled=e.disabled||disabled;e.title=e.disabled?'请先连接并启用实盘账户':'选择此仓位平仓';});
     }
     if(sidebarOpen){$('remoteManage').hidden=view==='REAL';$('runningStrategy').disabled=view==='REAL';}
-    document.querySelectorAll('[data-remote-action],#remoteCreate').forEach(e=>{if(readonly)e.disabled=true;});
   }
   document.addEventListener('workbench:panel-visibility',event=>{
     if(event.target===$('tradeSidebar')&&previewPending){
@@ -610,11 +741,19 @@ window.RemoteWorkbench={start(ctx){
     return true;
   }
   function command(data){
+    if(data.action==='settings'){
+      if(window.RemoteDesktop){
+        window.RemoteDesktop.open(JSON.stringify({action:'settings'}));
+        return true;
+      }
+      dialog('工作台设置',`<p>标签页打开方式（同一标签页 / 独立窗口）及远程服务器 IP、SSH 密钥文件等连接参数仅在 KSTEP 桌面客户端中配置和生效。</p><p>当前正通过浏览器访问远程服务。</p>`,{compact:true});
+      return true;
+    }
     if(data.action==='account_transfer'){transferWindow();return true;}
     if(view==='REAL'&&data.action==='nav'&&data.page==='cta'&&!window.RemoteDesktop){message('请在桌面终端管理实盘测试策略');return true;}
     if(view==='REAL'&&data.action==='paper_settings')return true;
     if(window.RemoteDesktop&&(['adjust','paper_settings','account_analysis'].includes(data.action)||data.action==='nav')){
-      const request={...data,view};
+      const request={...data,view,...(data.action==='nav'?{symbol:activeSymbol()}:{})};
       if(view==='REAL'&&data.action==='adjust'){
         const snapshot=raw(),real=snapshot?.real_account;
         request.position_context=[snapshot?.server_id,snapshot?.engine_epoch,real?.account_id,real?.generation??null];
@@ -624,12 +763,13 @@ window.RemoteWorkbench={start(ctx){
     if(data.action==='period'){window.__remoteHistoryBars=null;return false;}
     if(data.action==='account_route'){accounts();return true;}
     if(data.action==='menu'){
-      dialog('工作台菜单',`<div class="workbench-actions"><button id="menuAccount">账户切换</button><button id="menuReconnect">重连公共行情</button><button id="menuChartFilter">图表策略筛选</button></div>`,{compact:true});
-      $('menuAccount').onclick=accounts;$('menuReconnect').onclick=()=>ctx.issue('market.reconnect',{});$('menuChartFilter').onclick=()=>command({action:'chart_filter'});return true;
+      dialog('工作台菜单',`<div class="workbench-actions"><button id="menuAccount">账户切换</button><button id="menuReconnect">重连公共行情</button></div>`,{compact:true});
+      $('menuAccount').onclick=accounts;$('menuReconnect').onclick=()=>ctx.issue('market.reconnect',{});return true;
     }
     if(data.action==='chart_filter'){
-      dialog('图表成交标记筛选',`<select id="markFilter"><option value="">当前账户全部成交</option>${raw().strategies.map(s=>`<option value="${esc(s.name)}">${esc(s.name)}</option>`).join('')}</select>`,{compact:true});
-      $('markFilter').value=filter;$('markFilter').onchange=()=>{filter=$('markFilter').value;ctx.render();};return true;
+      filter=typeof data.value==='string'?data.value:'';
+      const lbl=$('chartScopeLabel');if(lbl)lbl.textContent=filter||'全部策略';
+      ctx.render();return true;
     }
     if(data.action==='nav'&&data.page!=='cta'){jobForm(data.page==='backtest'?'backtest':'data');return true;}
     if(['inputs','bbo','fraction','order','close_position','cancel','cancel_all','adjust','paper_settings','account_analysis'].includes(data.action)){
@@ -665,10 +805,11 @@ window.RemoteWorkbench={start(ctx){
   function accountChanged(){
     view='PAPER';viewGeneration++;requestNo++;clearTimeout(queryTimer);
     quote=null;management=null;analysis=null;currentJob=null;filter='';settingsSignature='';settingsPending=false;
+    window.dispatchEvent(new Event('chart-scope-reset'));
     input={mode:'crossed',type:'limit',operation:'open',quantity:'',price:''};
     window.__remoteHistoryBars=null;
     if($('workbenchDialog').open)$('workbenchDialog').close();
     requestPreview();
   }
-  return {project,lock,command,view:()=>view,accountChanged,symbolChanged};
+  return {project,refreshDialog,lock,command,view:()=>view,accountChanged,symbolChanged};
 }};

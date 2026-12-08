@@ -6,15 +6,18 @@ import pytest
 from ai_quant_factors.bitget.local_research import LocalBacktester
 
 
-def archive(root, job, finished, *, kind='backtest', state='succeeded'):
+def archive(root, job, finished, *, kind='backtest', state='succeeded', symbol=None, result_symbol=None):
     folder = root / 'jobs' / job
     folder.mkdir(parents=True)
     spec = {'kind': kind, 'class_name': f'Strategy {job}', 'interval': '1m',
             'start': '2024-01-01T00:00:00', 'end': '2024-02-01T00:00:00'}
+    if symbol:
+        spec['vt_symbol'] = f'BITGET_USDT-FUTURES_{symbol}.GLOBAL'
+    result_spec = dict(spec, symbol=result_symbol) if result_symbol else spec
     for name, value in {
         'state.json': {'state': state, 'finished_at': finished},
         'request.json': {'spec': spec},
-        'result.json': {'research_manifest': {'job_id': job, 'parameters': spec}, 'trades': [job]},
+        'result.json': {'research_manifest': {'job_id': job, 'parameters': result_spec}, 'trades': [job]},
     }.items():
         (folder / name).write_text(json.dumps(value), encoding='utf-8')
 
@@ -90,3 +93,20 @@ def test_catalog_cache_revalidates_changed_results_and_never_changes_restore(tmp
     with pytest.raises(ValueError):catalog.restore('two')
     (tmp_path/'jobs/one/view-state.json').write_text('{"state":"cancelled"}',encoding='utf-8')
     assert catalog.cached_history()==[]
+
+
+def test_legacy_catalog_is_refreshed_with_contract_identity(tmp_path):
+    from ai_quant_factors.bitget.backtest_archive import BacktestArchive
+
+    archive(tmp_path, "legacy", 1)
+    archive(tmp_path, "manifest-only", 2, result_symbol="ETHUSDT")
+    archive(tmp_path, "request", 3, symbol="SOLUSDT")
+    catalog = BacktestArchive(tmp_path)
+    items = catalog.history()
+    path = tmp_path / ".history-catalog.json"
+    path.write_text(json.dumps({"schema": 1, "signature": catalog._catalog_signature(),
+                               "items": [{k: v for k, v in row.items() if k != "symbol"} for row in items]}),
+                    encoding="utf-8")
+    assert catalog.read_cached_history() is None
+    assert [row["symbol"] for row in catalog.cached_history()] == ["SOLUSDT", "ETHUSDT", "BTCUSDT"]
+    assert catalog.read_cached_history() == items

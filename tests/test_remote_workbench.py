@@ -81,9 +81,99 @@ def test_history_import_query_backtest_are_real_independent_jobs(tmp_path):
         job=eventually(last_job,25)
         assert job['state']=='succeeded',job
         assert job['result']['history_count']==120
+        state=host.snapshot()['jobs'][0]
+        assert (state['symbol'], state['vt_symbol'], state['class_name'], state['interval']) == (
+            'BTCUSDT', 'BITGET_USDT-FUTURES_BTCUSDT.GLOBAL', 'DoubleMaStrategy', '1m',
+        )
+        assert state['start'] and state['end'] and 'progress' in state
         assert host.snapshot()['tick_count']>before
         assert not host.snapshot()['fills']
     finally:host.stop()
+
+
+def test_hosted_batch_sync_uses_runtime_archive_and_keeps_per_symbol_progress(tmp_path):
+    from test_market_storage import seed
+    from ai_quant_factors.bitget.market_storage import runtime_archive_write_path
+
+    path = runtime_archive_write_path(tmp_path, 'XRPUSDT')
+    seed(path, 'XRPUSDT')
+    host = RunningServer(tmp_path)
+    try:
+        launched = wb_command(host, 'job.start', job={'kind':'data.sync_batch', 'symbols':['XRPUSDT','SOLUSDT']})
+        assert launched['state'] == 'succeeded', launched
+
+        def settled():
+            jobs = host.snapshot()['jobs']
+            return jobs[0] if jobs and jobs[0]['state'] in {'succeeded', 'failed'} else None
+
+        job = eventually(settled, 30)
+        assert job['state'] == 'succeeded', job
+        progress = job['progress']
+        assert progress['done'] == progress['total'] == 2 and progress['current'] is None
+        assert progress['results']['XRPUSDT']['written'] == 122
+        assert progress['results']['SOLUSDT']['status'] == 'error'
+        overview = eventually(lambda: query(host,'data.overview',symbol='XRPUSDT')['database'])
+        assert {row['symbol'] for row in overview} == {'BITGET_USDT-FUTURES_XRPUSDT'}
+        assert query(host,'data.overview',symbol='XRPUSDT')['archives'] == {'XRPUSDT':dict(path=str(path),exists=True)}
+        listing = next(row for row in host.snapshot()['symbols'] if row['symbol'] == 'XRPUSDT')
+        assert (listing['row_count'], listing['first_ms'], listing['last_ms']) == (120, 0, 119 * 60_000)
+    finally:
+        host.stop()
+
+
+def test_desktop_data_window_initializes_research_before_construction(monkeypatch):
+    import json
+    from types import SimpleNamespace
+    from vnpy_datamanager.ui import widget as native_data
+    from ai_quant_factors.bitget import data_terminal, local_research_ui
+    from ai_quant_factors.bitget.remote_desktop import DesktopBridge
+
+    calls = []
+
+    class DataPage:
+        def set_favorite_symbols(self, symbols):
+            calls.append(('favorites', symbols))
+
+        def set_initial_symbol(self, symbol):
+            calls.append(('initial', symbol))
+
+        def sync_homepage_symbol(self, symbol):
+            calls.append(('sync', symbol))
+
+        def show(self): pass
+        def raise_(self): pass
+        def activateWindow(self): pass
+
+    class Bridge:
+        main = SimpleNamespace(event_engine=object())
+        session = SimpleNamespace(snapshot={'symbol': 'SOLUSDT'})
+        windows = {}
+        favorite_symbols = ['ETHUSDT', 'SOLUSDT']
+
+        @property
+        def research(self):
+            self.main.data = SimpleNamespace(backtester=object())
+            calls.append('research')
+            return self.main.data.backtester
+
+        def _register_window(self, key, widget):
+            self.windows[key] = widget
+
+    def make_manager(main, events):
+        assert main.data.backtester is not None
+        calls.append('manager')
+        return DataPage()
+
+    monkeypatch.setattr(native_data, 'ManagerWidget', make_manager)
+    monkeypatch.setattr(local_research_ui, 'configure_local_data', lambda *args: None)
+    monkeypatch.setattr(data_terminal, 'DataTerminal', lambda native: native)
+    bridge = Bridge()
+    DesktopBridge.open(bridge, json.dumps(dict(action='nav', page='data', symbol='ETHUSDT')))
+    DesktopBridge.open(bridge, json.dumps(dict(action='nav', page='data')))
+    assert calls == [
+        'research', 'manager', ('favorites', ['ETHUSDT', 'SOLUSDT']), ('initial', 'ETHUSDT'),
+        ('favorites', ['ETHUSDT', 'SOLUSDT']), ('sync', 'SOLUSDT'),
+    ]
 
 
 def test_data_query_preserves_full_range_beyond_ten_thousand_rows(tmp_path):
@@ -113,7 +203,8 @@ def test_data_query_preserves_full_range_beyond_ten_thousand_rows(tmp_path):
         assert result['bars'][-1]['time']==(start+timedelta(minutes=count-1)).timestamp()
         ticks=host.snapshot()['tick_count']
         result=run(dict(kind='backtest',class_name='DoubleMaStrategy',parameters=dict(fast_window=2,slow_window=3),
-            interval='1m',start=start.isoformat(),end=(start+timedelta(minutes=count)).isoformat(),rate=0,slippage=0,size=1,capital=1000000))
+            interval='1m',start=start.isoformat(),end=(start+timedelta(minutes=count)).isoformat(),
+            rate=0,slippage=0,slippage_rate=.0002,size=1,capital=1000000))
         assert len(result['bars'])==result['history_count']==count
         assert len(result['orders'])>10000
         from ai_quant_factors.bitget.remote_client import RemoteBacktester
@@ -121,8 +212,13 @@ def test_data_query_preserves_full_range_beyond_ten_thousand_rows(tmp_path):
         assert len(facade.get_history_data())==count
         assert len(facade.get_all_orders())==len(result['orders'])
         import subprocess,sys,json
+        import pytest
         from test_paper_server import ROOT
         backtest_job=host.snapshot()['jobs'][0]['id']
+        job_spec = json.loads((tmp_path / 'jobs' / backtest_job / 'request.json').read_text(encoding='utf-8'))['spec']
+        assert job_spec['contract_spec'] == dict(quantity_step=.0001,min_qty=.0001,min_notional=5,price_step=.1)
+        assert sum(row['slippage'] for row in result['daily']) == pytest.approx(
+            sum(row['turnover'] for row in result['daily']) * .0002)
         report=tmp_path/'large-native-ui.json'
         ui=subprocess.run([sys.executable,str(ROOT/'tests/native_remote_ui_probe.py'),host.url,str(tmp_path),str(report),
             '--large-result-job',backtest_job],cwd=ROOT,capture_output=True,text=True,timeout=90,
@@ -181,6 +277,9 @@ def test_manual_and_strategy_scopes_and_database_lock_are_isolated(tmp_path):
         assert host.send(host.request('strategy.init','owner'))['state']=='succeeded'
         assert host.send(host.request('strategy.start','owner'))['state']=='succeeded'
         owned=eventually(lambda:next((p for p in host.snapshot()['positions'] if p['owner']=='CtaStrategy_owner'),None))
+        assert host.send(host.request('strategy.create','eth_idle',class_name='PaperHeartbeatStrategy',
+            symbol='ETHUSDT',parameters={}))['state']=='succeeded'
+        assert host.send(host.request('strategy.edit','eth_idle',parameters={'hold_seconds':90}))['state']=='succeeded'
         forbidden=wb_command(host,'manual.order',ticket={'positionId':owned['id'],'mode':owned['mode'],
             'type':'market','operation':'close','sizing':'percent','percentage':100,'side':owned['side']})
         assert forbidden['state']=='failed'

@@ -8,10 +8,25 @@
   const floor = (time, step) => Math.floor(time / step) * step;
   const beijing = time => new Date(time + 8 * HOUR).toISOString();
   const exact = time => time.replace(/\+08:00$/, '');
-  const price = new Intl.NumberFormat('zh-CN', {maximumFractionDigits: 8});
   const amount = new Intl.NumberFormat('zh-CN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
-  const average = new Intl.NumberFormat('zh-CN', {maximumFractionDigits: 4});
-  const number = value => price.format(value);
+  function decimalPlaces(step) {
+    const n = Number(step);
+    if (!(n > 0) || !Number.isFinite(n)) return 0;
+    const [digits, exponent] = n.toExponential().split('e');
+    return Math.max(0, (digits.split('.')[1]?.length || 0) - Number(exponent));
+  }
+  function fmtReplayPrice(value, pricetick, minimumPlaces = 0) {
+    if (!Number.isFinite(value)) return '—';
+    const abs = Math.abs(value);
+    const adaptive = abs === 0 || abs >= 100 ? 2 : Math.max(3, 3 - Math.floor(Math.log10(abs)));
+    const places = Math.max(decimalPlaces(pricetick) || adaptive, minimumPlaces);
+    if (abs > 0 && (abs < 1e-8 || (abs < 0.0001 && places > 8))) {
+      return Number(value.toPrecision(7)).toExponential();
+    }
+    return value.toLocaleString('en-US', {maximumFractionDigits: Math.min(places, 12)});
+  }
+  const extractSymbol = contract => String(contract || '').toUpperCase()
+    .match(/^(?:BITGET_USDT-FUTURES_)?([A-Z0-9]+USDT)(?:\.GLOBAL|\.USDT-FUTURES)?$/)?.[1];
   const lowerBound = (list, time, key) => {
     let lo = 0, hi = list.length;
     while (lo < hi) {
@@ -141,9 +156,8 @@
       const palette = {grid: color('--replay-grid'), label: color('--replay-axis'),
         up: color('--replay-up'), down: color('--replay-down'), band: color('--replay-band'),
         edge: color('--replay-edge'), cross: color('--replay-cross')};
-      const left = 10, right = width - (width < 420 ? 64 : 82), top = 16, bottom = height - 27;
+      const left = 10, top = 16, bottom = height - 27;
       const {start, end} = this.view, {step, start: origin, page_size: size} = this.window;
-      const x = time => left + (time - start) * (right - left) / (end - start);
       const first = Math.floor((start - origin) / (step * size));
       const last = Math.ceil((end - origin) / (step * size));
       const candles = [];
@@ -165,9 +179,27 @@
         low = Math.min(low, events[i].price);
         high = Math.max(high, events[i].price);
       }
+      ctx.font = '11px ' + color('--mono');
+      const priceTicks = [];
+      let margin = width < 420 ? 64 : 82;
+      if (Number.isFinite(low)) {
+        const pad = Math.max((high - low) * 0.09, high * 0.0001);
+        low -= pad;
+        high += pad;
+        const unit = 10 ** Math.floor(Math.log10((high - low) / 5));
+        const target = (high - low) / 5 / unit;
+        const spacing = (target <= 1 ? 1 : target <= 2 ? 2 : target <= 5 ? 5 : 10) * unit;
+        for (let i = Math.ceil(low / spacing); i <= Math.floor(high / spacing); i++) {
+          const value = i * spacing;
+          const label = fmtReplayPrice(value, this.trade.pricetick, decimalPlaces(unit));
+          priceTicks.push({value, label});
+          if (label.length > 8) margin = Math.max(margin, Math.ceil(ctx.measureText(label).width) + 16);
+        }
+      }
+      const right = width - Math.min(margin, width / 2);
+      const x = time => left + (time - start) * (right - left) / (end - start);
       const marks = [];
       this.geometry = {left, right, top, bottom, width: right - left, x, palette, marks};
-      ctx.font = '11px ' + color('--mono');
       ctx.textBaseline = 'middle';
       ctx.strokeStyle = palette.grid;
       ctx.fillStyle = palette.label;
@@ -185,17 +217,11 @@
       }
 
       if (Number.isFinite(low)) {
-        const pad = Math.max((high - low) * 0.09, high * 0.0001);
-        low -= pad;
-        high += pad;
-        const unit = 10 ** Math.floor(Math.log10((high - low) / 5));
-        const target = (high - low) / 5 / unit;
-        const spacing = (target <= 1 ? 1 : target <= 2 ? 2 : target <= 5 ? 5 : 10) * unit;
         const y = value => bottom - (value - low) * (bottom - top) / (high - low);
         ctx.textAlign = 'left';
-        for (let value = Math.ceil(low / spacing) * spacing; value <= high; value += spacing) {
+        for (const {value, label} of priceTicks) {
           ctx.fillStyle = palette.label;
-          ctx.fillText(number(value), right + 7, y(value), width - right - 9);
+          ctx.fillText(label, right + 7, y(value), width - right - 9);
           ctx.beginPath();
           ctx.moveTo(left, y(value)); ctx.lineTo(right, y(value));
           ctx.stroke();
@@ -277,15 +303,16 @@
         ctx.stroke(); ctx.setLineDash([]);
         matches = marks.filter(mark => Math.abs(mark.x - point.x) <= 10 && Math.abs(mark.y - point.y) <= 13);
       }
+      const price = value => fmtReplayPrice(value, this.trade.pricetick);
       const readable = candle ? beijing(candle[0]).slice(0, 16).replace('T', ' ') +
-        `　开 ${number(candle[1])}　高 ${number(candle[2])}　低 ${number(candle[3])}　收 ${number(candle[4])}` :
+        `　开 ${price(candle[1])}　高 ${price(candle[2])}　低 ${price(candle[3])}　收 ${price(candle[4])}` :
         cursorTime === null ? '开 —　高 —　低 —　收 —' :
           beijing(cursorTime).slice(0, 16).replace('T', ' ') + (loaded ? '　该时段行情缺失' : '　等待行情');
       this.ohlc.textContent = readable;
       this.tooltip.hidden = !matches.length;
       if (matches.length) {
         this.tooltip.textContent = matches.slice(0, 6).map(({event}) =>
-          `${ACTIONS[event.action]} · ${exact(event.time)}\n成交价 ${event.price}　数量 ${event.quantity}` +
+          `${ACTIONS[event.action]} · ${exact(event.time)}\n成交价 ${price(event.price)}　数量 ${event.quantity}` +
           (event.allocated ? '　配对量 ' + event.allocated : '') + '\n' +
           `成交 ${event.id || '不可用'} · 交易 ${this.trade.id}` +
           (event.reason ? '\n平仓原因 ' + event.reason : '')
@@ -297,6 +324,9 @@
   }
 
   class TradeReplay {
+    static formatPrice = fmtReplayPrice;
+    static decimalPlaces = decimalPlaces;
+
     constructor(wrapper, bridge) {
       this.wrapper = wrapper;
       this.bridge = bridge;
@@ -392,14 +422,15 @@
       const heading = panel.querySelector('.replay-heading');
       heading.firstElementChild.textContent = trade.side === 1 ? '做多' : '做空';
       heading.firstElementChild.className = trade.side === 1 ? 'side-long' : 'side-short';
-      heading.lastElementChild.textContent = (trade.contract ? 'BTCUSDT 永续' : '合约不可用') +
+      heading.lastElementChild.textContent = `${trade.symbol || extractSymbol(trade.contract) || 'BTCUSDT'} 永续` +
         (trade.dataset === 'personal-csv' ? ' · 个人行情' : '') +
         (trade.allocation ? ' · 已实现配对，仓位未全平' : trade.events.length > 2 ? ' · 整笔持仓汇总' : '');
       const summary = panel.querySelector('dl');
+      const price = value => fmtReplayPrice(value, trade.pricetick);
       const fields = [
-        ['实际开仓 · 均价', exact(trade.entry.time), average.format(trade.entry_price) + ' USDT'],
+        ['实际开仓 · 均价', exact(trade.entry.time), price(trade.entry_price) + ' USDT'],
         [trade.allocation ? '实际减仓 · 成交价' : '实际平仓 · 均价', exact(trade.exit.time),
-          (trade.allocation ? trade.exit_price : average.format(trade.exit_price)) + ' USDT'],
+          price(trade.exit_price) + ' USDT'],
         [trade.allocation ? '持仓时长 · 配对成交量' : '持仓时长 · 累计开仓成交量',
           duration(trade.exit.time_ms - trade.entry.time_ms), String(trade.quantity)],
         ['净盈亏 · 名义收益率', amount.format(trade.pnl) + ' USDT',
@@ -425,7 +456,7 @@
         if (!details.open || list.childElementCount) return;
         for (const event of trade.events) {
           const line = document.createElement('li');
-          line.textContent = `${ACTIONS[event.action]}　${exact(event.time)}　${event.price} USDT　数量 ${event.quantity}` +
+          line.textContent = `${ACTIONS[event.action]}　${exact(event.time)}　${price(event.price)} USDT　数量 ${event.quantity}` +
             (event.allocated ? '　配对量 ' + event.allocated : '') + `　成交 ${event.id || '不可用'}`;
           list.append(line);
         }

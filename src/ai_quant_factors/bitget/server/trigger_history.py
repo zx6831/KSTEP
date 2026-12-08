@@ -1,9 +1,10 @@
-"""Durable PAPER V13 trigger scores reconstructed outside the execution core."""
+"""Durable PAPER strategy trigger scores reconstructed outside the execution core."""
 import json
 import logging
 import math
 import sqlite3
 import time
+from collections import OrderedDict
 from contextlib import closing, nullcontext
 from dataclasses import replace
 from datetime import datetime, timezone
@@ -11,6 +12,8 @@ from pathlib import Path
 from threading import Event, RLock, Thread
 from types import SimpleNamespace
 
+from ..market_storage import resolve_runtime_archive
+from ..strategy_catalog import normalized_strategy_symbol
 from ..trigger_presentation import with_entry_cooldown
 
 STEP = 15 * 60
@@ -69,7 +72,7 @@ def reason_label(reason):
     return labels.get(reason, reason)
 
 
-def action_label(reason, previous, target):
+def action_label(reason, previous, target, symbol="BTCUSDT"):
     side = "多" if (previous or target) > 0 else "空"
     if not previous:
         verb = "开"
@@ -77,7 +80,9 @@ def action_label(reason, previous, target):
         verb = "加"
     else:
         verb = "减" if target else "平"
-    return f"{verb}{side} {abs(target - previous):g} BTC · {reason_label(reason)}"
+    unit = normalized_strategy_symbol(symbol).removesuffix("USDT")
+    size = f"{abs(target - previous):g} {unit}".strip()
+    return f"{verb}{side} {size} · {reason_label(reason)}"
 
 
 class ArchivedFeatures:
@@ -97,6 +102,8 @@ class ArchivedFeatures:
         upper = latest * 1000
         if self.next_minute >= upper:
             return
+        if not self.archive.is_file():
+            raise ArchivePending("等待此合约的分钟归档")
         with read_db(self.archive) as db:
             rows = db.execute(
                 "SELECT timestamp_ms,open,high,low,close FROM candles "
@@ -125,10 +132,13 @@ class EquityReplay:
         self.quantity = 0.0
         self.owner = owner
         self.events = []
+        self.symbol = normalized_strategy_symbol(symbol)
         for fill in ledger["fills"]:
-            if fill["symbol"].split(".")[0] != symbol.split(".")[0]:
-                raise ReplayMismatch("账本含其他合约，无法仅用 BTCUSDT K 线复原历史权益")
-            signed = float(fill["volume"]) * (1 if fill["direction"] == "多" else -1)
+            fill_symbol = normalized_strategy_symbol(fill.get("symbol"))
+            fill_owner = fill.get("strategy_owner") or fill.get("owner")
+            if fill_symbol != self.symbol and (fill_symbol or fill_owner != self.owner):
+                continue
+            signed = float(fill["volume"]) * (1 if fill["direction"] in {"多", "Long", "long"} else -1)
             self.events.append((timestamp(fill["time"]), signed, -signed * fill["price"] - fill["fee"], fill))
         self.events.extend((timestamp(row["time"]), 0.0, row["amount"], None) for row in ledger["cashflows"])
         self.events.sort(key=lambda row: row[0])
@@ -140,8 +150,8 @@ class EquityReplay:
             stamp, qty, cash, fill = self.events[self.index]
             self.quantity += qty
             self.cash += cash
-            if fill and fill.get("strategy_owner") == self.owner:
-                owned.append({"time": stamp, "quantity": qty, "price": fill["price"]})
+            if fill and (fill.get("strategy_owner") or fill.get("owner")) == self.owner:
+                owned.append({"time": stamp, "quantity": qty, "price": fill["price"], "symbol": self.symbol})
             self.index += 1
         return owned
 
@@ -198,8 +208,8 @@ def replay(name, symbol, ledger, features, decisions, terminal, checkpoint):
             runtime.core_entry = terminal["core_entry"]
             runtime.core_entry_atr = terminal["core_entry_atr"]
             runtime.total_fraction = terminal["total_fraction"]
-        rows.append({"time": stamp, "price": feature.price, "score": score["score"], "action": score["action"],
-                         "condition": score["condition"], "trade": action_label(decision.reason, previous, decision.target_qty)
+        rows.append({"time": stamp, "symbol": account.symbol, "price": feature.price, "score": score["score"], "action": score["action"],
+                         "condition": score["condition"], "trade": action_label(decision.reason, previous, decision.target_qty, symbol=account.symbol)
                          if acted else "", "fills": orders, "source": "archive_replay"})
     if any(not same_lots(getattr(runtime, key), terminal[key])
            for key in (("core_qty", "tactical_qty", "cool_until", "tactical_cool_until", "index") +
@@ -211,13 +221,14 @@ def replay(name, symbol, ledger, features, decisions, terminal, checkpoint):
 class TriggerHistory:
     def __init__(self, root, snapshot, *, start_worker=True):
         self.root = Path(root)
-        self.archive = self.root / "archive/public_candles.sqlite"
         self.snapshot = snapshot
         self.lock = RLock()
         self.stop = Event()
         self.refresh_event = Event()
         self.worker = None
         self.features = None
+        self.feature_symbol = "BTCUSDT"
+        self._feature_cache = OrderedDict()
         self.path = self.root / "cta_trigger_progress.sqlite"
         with closing(self.database()) as db, db:
             db.executescript("""
@@ -303,8 +314,12 @@ class TriggerHistory:
         if not terminal.get("last_when"):
             return {"status": "empty", "message": "等待策略完成第一个决策周期", "points": [], "has_more": False}
         latest = int(timestamp(terminal["last_when"]))
+        symbol = normalized_strategy_symbol(strategy.get("symbol"))
         try:
             instance, first, lifecycle = self.deployment(strategy["name"], latest, terminal["index"])
+            # Legacy samples used the BTC archive. Preserve them for BTC deployments.
+            if symbol and symbol != "BTCUSDT":
+                instance = f"{instance}:{symbol}"
         except ReplayMismatch as exc:
             return {"status": "incomplete", "message": str(exc), "points": [], "has_more": False, "latest_decision": latest}
         # Replay owns the feature engine lock. WAL readers must stay independent
@@ -344,6 +359,10 @@ class TriggerHistory:
                 "SELECT max(time) FROM samples WHERE instance=? AND time<?",
                 (instance, cutoff),
             ).fetchone()[0]
+        for point in points:
+            point["symbol"] = symbol
+            for fill in point.get("fills", []):
+                fill["symbol"] = symbol
         points = with_entry_cooldown(points, terminal, latest)
         return {"instance": instance, "points": points, "has_more": older is not None,
                     "before": (points[0]["time"] if points else older + 1) if older is not None else None,
@@ -357,9 +376,21 @@ class TriggerHistory:
                    (instance, latest, json.dumps(terminal, allow_nan=False), warning))
 
     def catch_up(self, db, instance, strategy, terminal, first, latest, lifecycle, saved):
-        key = (first, max(14, int(strategy["parameters"].get("warmup_days", 90))))
-        if not self.features or self.features.key != key:
-            self.features = ArchivedFeatures(self.archive, *key)
+        symbol = normalized_strategy_symbol(strategy.get("symbol"))
+        if not symbol:
+            raise ReplayMismatch("策略合约无效，无法选择分钟归档")
+        warmup = max(14, int(strategy["parameters"].get("warmup_days", 90)))
+        key = (symbol, first, warmup)
+        archive = resolve_runtime_archive(self.root, symbol)
+        if (self.features is None or (self.feature_symbol, *self.features.key) != key
+                or getattr(self.features, "archive", archive) != archive):
+            features = self._feature_cache.pop(key, None)
+            if features is None or features.archive != archive:
+                features = ArchivedFeatures(archive, first, warmup)
+            self._feature_cache[key] = features
+            if len(self._feature_cache) > 4:
+                self._feature_cache.popitem(last=False)
+            self.features, self.feature_symbol = features, symbol
         self.features.load(latest)
         after = saved[0] if saved else first - STEP
         decisions = [stamp for stamp in self.decision_times(first, latest, lifecycle) if stamp > after]

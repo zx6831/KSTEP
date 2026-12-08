@@ -10,6 +10,8 @@ import sqlite3
 import threading
 import time
 
+from ..strategy_catalog import normalized_strategy_symbol
+
 
 HEADER = re.compile(r'^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+) \| (\w+)\s*\| ([^|]+) \| (.*)$')
 
@@ -39,11 +41,15 @@ class StrategyLogStore:
                 id INTEGER PRIMARY KEY, identity TEXT UNIQUE NOT NULL,
                 environment TEXT NOT NULL, account TEXT NOT NULL, strategy TEXT NOT NULL,
                 time REAL NOT NULL, level TEXT NOT NULL, source TEXT NOT NULL,
-                message TEXT NOT NULL, provenance TEXT NOT NULL);
+                message TEXT NOT NULL, provenance TEXT NOT NULL, symbol TEXT DEFAULT '');
             CREATE INDEX IF NOT EXISTS log_scope ON logs(environment,account,time DESC,id DESC);
             CREATE TABLE IF NOT EXISTS cursors(name TEXT PRIMARY KEY,value TEXT NOT NULL);
         ''')
-        self.db.commit()
+        with self.db:
+            self.db.execute('BEGIN IMMEDIATE')
+            if 'symbol' not in {row[1] for row in self.db.execute('PRAGMA table_info(logs)')}:
+                self.db.execute("ALTER TABLE logs ADD COLUMN symbol TEXT DEFAULT ''")
+                self.db.execute("DELETE FROM cursors WHERE name='paper_fills' OR name LIKE 'v13_fills:%'")
         self._data_version = self.db.execute('PRAGMA data_version').fetchone()[0]
 
     def _cursor(self, name, default=None):
@@ -59,7 +65,7 @@ class StrategyLogStore:
             self._write_version += 1
             self._head_pages.clear()
 
-    def _add(self, environment, account, row, identity=None, provenance='snapshot'):
+    def _add(self, environment, account, row, identity=None, provenance='snapshot', *, symbols=None):
         message = str(row.get('message') or '')
         if not message:
             return
@@ -68,16 +74,23 @@ class StrategyLogStore:
         match = re.match(r'^\[([^\]]+)\]', message)
         if not strategy and match:
             strategy = match[1]
+        symbol = normalized_strategy_symbol(row.get('symbol') or row.get('vt_symbol'))
+        symbol = symbol or (symbols or {}).get(strategy, '')
         source = str(row.get('source') or '')
         level = str(row.get('level') or 'INFO')
         key = identity or hashlib.sha256(json.dumps([when, source, message, strategy],
             ensure_ascii=False, separators=(',', ':')).encode()).hexdigest()
         key = f'{environment}:{account}:{key}'
-        self._write_log('INSERT OR IGNORE INTO logs(identity,environment,account,strategy,time,level,source,message,provenance) '
-            'VALUES(?,?,?,?,?,?,?,?,?)', (key, environment, account, strategy, when, level, source, message, provenance))
+        self._write_log(
+            "INSERT INTO logs(identity,environment,account,strategy,time,level,source,message,provenance,symbol) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(identity) DO UPDATE SET "
+            "symbol=excluded.symbol, message=CASE WHEN logs.provenance='paper_fill_receipt' "
+            "THEN excluded.message ELSE logs.message END WHERE logs.symbol='' AND excluded.symbol!=''",
+            (key, environment, account, strategy, when, level, source, message, provenance, symbol),
+        )
         return key
 
-    def _native_logs(self):
+    def _native_logs(self, symbols):
         for path in sorted((self.root / '.vntrader/log').glob('vt_*.log')):
             stat = path.stat()
             key = 'native:' + path.name
@@ -101,7 +114,7 @@ class StrategyLogStore:
                     stamp, level, source, message = match.groups()
                     identity = 'native:' + path.name + ':' + str(generation) + ':' + str(offset) + ':' + hashlib.sha256(raw).hexdigest()
                     last_identity = self._add('PAPER', 'SIM', dict(time=datetime.fromisoformat(stamp).replace(tzinfo=timezone.utc).timestamp(), level=level, source=source.strip(),
-                        message=message), identity=identity, provenance='native_log')
+                        message=message), identity=identity, provenance='native_log', symbols=symbols)
                     self._write_log('UPDATE logs SET message=? WHERE identity=? AND message!=?', (message, last_identity, message))
                 elif last_identity:
                     self._write_log("UPDATE logs SET message=message||char(10)||? WHERE identity=?", (line, last_identity))
@@ -122,13 +135,15 @@ class StrategyLogStore:
             buy = fill.get('direction') in {'多', 'Long', 'long'}
             action = ('开多' if buy else '平多') if side == 'long' else (
                 ('平空' if buy else '开空') if side == 'short' else ('买入' if buy else '卖出'))
-            self._add('PAPER', 'SIM', dict(time=fill['time'], source='PAPER成交',
+            symbol = normalized_strategy_symbol(fill.get('symbol'))
+            size = f"{fill['volume']:g} {symbol.removesuffix('USDT')}".strip()
+            self._add('PAPER', 'SIM', dict(time=fill['time'], source='PAPER成交', symbol=symbol,
                 strategy=str(fill.get('strategy_owner', '')).removeprefix('CtaStrategy_'),
-                message=f"{action}成交 · {fill['volume']:g} BTC @ {fill['price']:g} · 成交号 {fill['tradeid']}"),
+                message=f"{action}成交 · {size} @ {fill['price']:g} · 成交号 {fill['tradeid']}"),
                 identity='fill:' + fill['tradeid'], provenance='paper_fill_receipt')
         self._save_cursor('paper_fills', version)
 
-    def _commands(self):
+    def _commands(self, symbols):
         path = self.root / 'control.sqlite'
         if not path.exists():
             return
@@ -139,9 +154,9 @@ class StrategyLogStore:
             request, result = json.loads(request), json.loads(result)
             if state in {'succeeded', 'failed', 'unknown'} and str(request.get('action', '')).startswith('strategy.'):
                 self._add('PAPER', 'SIM', dict(time=updated, source='托管操作',
-                    strategy=request.get('strategy_id', ''), level='INFO' if state == 'succeeded' else 'ERROR',
+                    strategy=request.get('strategy_id', ''), symbol=request.get('symbol'), level='INFO' if state == 'succeeded' else 'ERROR',
                     message=f"{request['action']} · {state} · {result.get('message', '')}"),
-                    identity='command:' + identity + ':' + state, provenance='command_receipt')
+                    identity='command:' + identity + ':' + state, provenance='command_receipt', symbols=symbols)
             after = [updated, identity]
         self._save_cursor('commands', after)
 
@@ -155,45 +170,57 @@ class StrategyLogStore:
             rows = db.execute('SELECT e.id,e.document,r.document FROM events e LEFT JOIN runs r ON e.run_id=r.id WHERE e.id>? ORDER BY e.id LIMIT 1000', (after,)).fetchall()
         for identity, doc, run in rows:
             e = json.loads(doc)
-            owner = e.get('account_id') or (json.loads(run).get('account_id') if run else None)
+            run_state = json.loads(run) if run else {}
+            owner = e.get('account_id') or run_state.get('account_id')
             after = identity
             if owner != account:
                 continue
             self._add('REAL', account, dict(time=e['time'], source='BITGET', strategy=e['strategy'],
+                symbol=e.get('symbol') or (run_state.get('parameters') or {}).get('symbol'),
                 level='ERROR' if e['kind'] in {'blocked', 'case_rejected'} else 'INFO',
                 message=e['kind'] + ' · ' + str(e.get('message') or e.get('error') or e.get('phase') or e.get('case') or '')),
                 identity='probe:' + str(identity), provenance='real_probe_event')
         self._save_cursor(key, after)
+
+    @staticmethod
+    def _strategy_symbols(rows):
+        return {
+            name: normalized_strategy_symbol(row.get('symbol') or row.get('vt_symbol'))
+            for row in rows if (name := row.get('name') or row.get('strategy_name'))
+        }
 
     def sync(self, snapshot, *, force=False, v13_logs=()):
         with self.lock:
             if not force and time.monotonic() - self.last_sync < 1:
                 return
             with self.db:
-                self._native_logs()
+                paper_symbols = self._strategy_symbols(snapshot.get('strategies') or [])
+                self._native_logs(paper_symbols)
                 self._paper_fills()
-                self._commands()
+                self._commands(paper_symbols)
                 if not any((self.root / '.vntrader/log').glob('vt_*.log')):
                     for row in snapshot.get('logs', []):
-                        self._add('PAPER', 'SIM', row)
+                        self._add('PAPER', 'SIM', row, symbols=paper_symbols)
                 real = snapshot.get('real_account', {})
                 account = real.get('account_id')
                 if account:
                     self._probe(account)
+                    real_symbols = self._strategy_symbols([*(real.get('strategies') or []),
+                                                          *(real.get('hosted_strategies') or [])])
                     for row in real.get('logs', []):
                         # Probe events already have authoritative durable event identities.
-                        if row.get('strategy') != 'real_minute_order_probe' and row.get('provenance') not in {'real_v13_fill', 'real_v14_fill'}:
-                            self._add('REAL', account, row)
+                        if row.get('strategy') != 'real_minute_order_probe' and not str(row.get('provenance', '')).endswith('_fill'):
+                            self._add('REAL', account, row, symbols=real_symbols)
                     if v13_logs:
                         key = 'v13_fills:' + account
                         version = [len(v13_logs), v13_logs[-1]['id']]
                         if self._cursor(key) != version:
                             for row in v13_logs:
-                                self._add('REAL', account, row, identity=row['id'], provenance=row.get('provenance', 'real_v13_fill'))
+                                self._add('REAL', account, row, identity=row['id'], provenance=row.get('provenance', 'real_v13_fill'), symbols=real_symbols)
                             self._save_cursor(key, version)
             self.last_sync = time.monotonic()
 
-    def page(self, environment, account, *, before=None, limit=200, strategy=None):
+    def page(self, environment, account, *, before=None, limit=200, strategy=None, symbol=None):
         if type(limit) is not int or not 1 <= limit <= 500:
             raise ValueError('日志分页数量必须在1至500之间')
         clause = 'environment=? AND account=?'
@@ -210,9 +237,15 @@ class StrategyLogStore:
                 raise ValueError('策略名称无效')
             clause += ' AND strategy=?'
             args.append(strategy)
+        if symbol is not None:
+            symbol = normalized_strategy_symbol(symbol)
+            if not symbol:
+                raise ValueError('日志合约无效')
+            clause += ' AND symbol=?'
+            args.append(symbol)
         with self.lock:
             key = None
-            if before is None and strategy is None:
+            if before is None and strategy is None and symbol is None:
                 version = self.db.execute('PRAGMA data_version').fetchone()[0]
                 if version != self._data_version:
                     self._data_version = version
@@ -220,10 +253,10 @@ class StrategyLogStore:
                 key = (self._write_version, environment, account, limit)
                 if key in self._head_pages:
                     return deepcopy(self._head_pages[key])
-            rows = self.db.execute('SELECT id,time,strategy,level,source,message,provenance FROM logs WHERE '
+            rows = self.db.execute('SELECT id,time,strategy,level,source,message,provenance,symbol FROM logs WHERE '
                 + clause + ' ORDER BY time DESC,id DESC LIMIT ?', (*args, limit + 1)).fetchall()
             logs = [dict(id=f'{environment}:{account}:{r[0]}', time=r[1], strategy=r[2], level=r[3], source=r[4],
-                message=r[5], provenance=r[6], cursor=dict(time=r[1], sequence=r[0])) for r in rows[:limit]]
+                message=r[5], provenance=r[6], symbol=r[7], cursor=dict(time=r[1], sequence=r[0])) for r in rows[:limit]]
             result = dict(logs=logs, has_more=len(rows) > limit, next_cursor=logs[-1]['cursor'] if logs else None)
             if key is not None:
                 if len(self._head_pages) >= 32:

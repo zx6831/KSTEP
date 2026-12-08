@@ -31,9 +31,15 @@ export function installEffects(reduced: boolean) {
   }
   function popup(element: HTMLElement, kind: "menu" | "toast" | "notification") {
     let visible = false, last = "", original: HTMLElement | null = null;
+    const usesShowClass = kind === "toast" && !element.hidden && !(element.textContent || "").trim();
     const observe = () => {
-      const now = !element.hidden && getComputedStyle(element).display !== "none";
-      const content = element.textContent || "";
+      const content = (element.textContent || "").trim();
+      const now = !element.hidden
+        && getComputedStyle(element).display !== "none"
+        && (kind !== "toast" || (content.length > 0 && (!usesShowClass || element.classList.contains("show"))));
+      if (!now && kind === "toast" && element.style.opacity) {
+        element.style.opacity = "";
+      }
       if (now && (!visible || content !== last)) {
         if (!reduced) {
           run(element, { opacity: [.82, 1] }, { duration: .16, ease: E_OUT });

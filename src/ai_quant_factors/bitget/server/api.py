@@ -289,7 +289,7 @@ def create_app(*, root: Path, core_url: str, api_port=8765, allowed_host=None,re
     @app.get("/{asset}")
     def asset(asset: str):
         if asset not in {"terminal.js", "remote.js", "live.js", "theme_init.js", "remote.css", "workbench.js",
-                         "workbench.css", "loading_skeleton.css", "quantum-noise.js",
+                         "workbench.css", "loading_skeleton.css", "quantum-noise.js", "coin_icons.js",
                          "overlay_scrollbar.js", "terminal-motion.css", "terminal-motion.js",
                          "kstep-mark-light.svg", "kstep-mark-dark.svg",
                          "kstep-theme.css", "JetBrainsMono.ttf", "JetBrainsMono-OFL.txt"}:

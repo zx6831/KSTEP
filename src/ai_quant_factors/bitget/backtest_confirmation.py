@@ -6,6 +6,8 @@ from math import isfinite
 
 from PySide6 import QtCore, QtWidgets
 
+from . import strategy_catalog
+from .backtest_archive import normalized_symbol
 from .secondary_theme import apply_secondary_style
 from .strategy_catalog import PARAMETER_HELP, parameter_help
 
@@ -13,6 +15,10 @@ REPLAY_HELP = {
     "order_slippage_bps": ("策略委托价格偏移（基点）", "用于策略委托定价，10 基点等于 0.1%。"),
     "strategy_leverage": ("策略杠杆（倍）", "策略声明的杠杆设置。本机 CTA 回测不模拟保证金或强平。"),
     "margin_mode": ("策略保证金模式", "策略声明的全仓或逐仓设置。本机 CTA 回测不模拟保证金或强平。"),
+}
+BTC_TUNED_STRATEGIES = {
+    "BtcUsdtV13StrictStrategy", "BtcUsdtV14DualCoreStrategy", "BtcUsdtV8CalmarStrategy",
+    "TianGongWord1BtcStrategy", "BtcMtfNoEma60mReplayStrategy",
 }
 
 
@@ -25,12 +31,25 @@ class BacktestConfirmation(QtWidgets.QDialog):
         self.edits = {}
         self.setting = {}
         self.summary = {}
+        self.contract = normalized_symbol(inputs.get("contract"), default="BTCUSDT")
         self.has_strategy_cost = "one_side_cost" in parameters
         self.combined_cost = Decimal(str(float(inputs["fee"]))) + Decimal(str(float(inputs["slip"])))
         root = QtWidgets.QVBoxLayout(self)
         content = QtWidgets.QWidget()
         fields = QtWidgets.QVBoxLayout(content)
         fields.addWidget(self._summary_box(inputs, dataset))
+        is_btc_tuned = getattr(strategy_catalog, "is_btc_tuned_strategy", None)
+        if not callable(is_btc_tuned):
+            is_btc_tuned = BTC_TUNED_STRATEGIES.__contains__
+        if self.contract != "BTCUSDT" and is_btc_tuned(inputs["strategy"]):
+            notice = QtWidgets.QLabel(
+                f"提示：该策略参数原面向 BTCUSDT 调优，当前已自动适配 {self.contract} 合约步长，"
+                "请先充分回测验证参数稳定性。"
+            )
+            notice.setObjectName("confirm_contract_notice")
+            notice.setProperty("secondaryMuted", True)
+            notice.setWordWrap(True)
+            fields.addWidget(notice)
         fields.addWidget(self._strategy_box(parameters))
         fields.addStretch()
         scroll = QtWidgets.QScrollArea()
@@ -62,7 +81,7 @@ class BacktestConfirmation(QtWidgets.QDialog):
         entries = (
             ("strategy", "策略", inputs["strategy"]),
             ("dataset", "行情来源", dataset),
-            ("contract", "合约", f"{inputs.get('contract') or 'BTCUSDT'} · 永续"),
+            ("contract", "合约", f"{self.contract} · 永续"),
             ("interval", "周期", interval),
             ("startDate", "开始日期（含，北京时间）", inputs["startDate"]),
             ("endDate", "结束日期（不含，北京时间）", inputs["endDate"]),

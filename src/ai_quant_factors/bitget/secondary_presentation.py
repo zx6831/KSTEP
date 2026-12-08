@@ -29,7 +29,7 @@ def polish_backtester(widget):
     captions = {
         'class_combo': '策略', 'symbol_line': '合约', 'interval_combo': '周期',
         'start_date_edit': '开始日期（含）', 'end_date_edit': '结束日期（不含）',
-        'rate_line': '手续费率（小数）', 'slippage_line': '滑点（USDT/BTC）',
+        'rate_line': '手续费率（小数）', 'slippage_line': '滑点（USDT）',
         'size_line': '合约乘数', 'pricetick_line': '最小变动价位',
         'capital_line': '初始资金（USDT）',
     }

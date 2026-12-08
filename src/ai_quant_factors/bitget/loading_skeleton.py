@@ -475,42 +475,22 @@ class AccountAnalysisSkeleton(ShimmerSurface):
         self.paint_sheen(painter, palette, bones)
 
 
-class WebPageLoadingOverlay(ShimmerSurface):
-    """Opaque layout-matched skeleton covering Backtest or Data QWebEngineView during boot."""
+class PageSkeletonSurface(ShimmerSurface):
+    """Standalone layout-matched shimmer skeleton for CTA, Backtest, Data, and Home pages."""
 
-    def __init__(self, view, mode="backtest"):
-        super().__init__(view.parentWidget())
-        self.view = view
-        self.mode = mode if mode in {"backtest", "data"} else "backtest"
-        self.setObjectName(f"webPageLoading_{self.mode}")
-        view.installEventFilter(self)
-        if view.parentWidget() is not None:
-            view.parentWidget().installEventFilter(self)
-        self._sync_geometry()
-        self.show()
-        self.raise_()
+    VALID_MODES = ("backtest", "data", "cta", "trade")
 
-    def _sync_geometry(self):
-        parent = self.parentWidget()
-        rect = self.view.geometry()
-        if rect.width() <= 100 or rect.height() <= 40:
-            if parent is not None and parent.width() > 0 and parent.height() > 54:
-                rect = QtCore.QRect(0, 54, parent.width(), parent.height() - 54)
-        self.setGeometry(rect)
+    def __init__(self, mode="backtest", parent=None):
+        super().__init__(parent)
+        self.mode = mode if mode in self.VALID_MODES else "backtest"
+        self.setObjectName(f"pageSkeleton_{self.mode}")
 
-    def eventFilter(self, watched, event):
-        if watched in (self.view, self.parentWidget()) and event.type() in (
-            QtCore.QEvent.Type.Move,
-            QtCore.QEvent.Type.Resize,
-            QtCore.QEvent.Type.Show,
-        ):
-            self._sync_geometry()
-            if not self.isHidden():
-                self.raise_()
-        return super().eventFilter(watched, event)
-
-    def finish(self):
-        self.hide()
+    def set_mode(self, mode: str):
+        normalized = mode if mode in self.VALID_MODES else "backtest"
+        if normalized != self.mode:
+            self.mode = normalized
+            self.setObjectName(f"pageSkeleton_{self.mode}")
+        self.update()
 
     def paintEvent(self, event):
         painter, palette = self.begin_paint()
@@ -534,7 +514,7 @@ class WebPageLoadingOverlay(ShimmerSurface):
             painter.setBrush(tokens["line"])
             painter.drawRect(QtCore.QRectF(x, y, w, h))
 
-        def card_outline(x, y, w, h, radius=8.0):
+        def card_outline(x, y, w, h, radius=10.0):
             if w <= 0 or h <= 0:
                 return
             painter.save()
@@ -550,7 +530,176 @@ class WebPageLoadingOverlay(ShimmerSurface):
         inner_w = right - left
         y = 24.0
 
-        if self.mode == "backtest":
+        if self.mode == "cta":
+            # Layout-matched CTA Strategy skeleton aligned with backtest/data wireframe + slim bone style
+            left = pad_x
+            right = max(left + 280.0, width - pad_x)
+            inner_w = right - left
+            side_w = 284.0 if inner_w >= 860.0 else 0.0
+            gap = 16.0 if side_w else 0.0
+            body_h = max(360.0, height - y - 24.0)
+            if side_w:
+                card_outline(left, y, side_w, body_h, 10.0)
+                sx = left + 16.0
+                sw = side_w - 32.0
+                # Sidebar header: title + running badge + create button
+                bone(sx, y + 18.0, 74.0, 15.0, "strong", 4.0)
+                bone(sx + 82.0, y + 16.0, 44.0, 20.0, "soft", 4.0)
+                bone(sx + sw - 64.0, y + 12.0, 64.0, 30.0, "strong", 6.0)
+                # Search + 3-way filter strip + symbol filter select
+                bone(sx, y + 54.0, sw, 32.0, "base", 6.0)
+                card_outline(sx, y + 96.0, sw, 30.0, 6.0)
+                seg_w = (sw - 8.0) / 3.0
+                bone(sx + 3.0, y + 99.0, seg_w, 24.0, "base", 4.0)
+                bone(sx + 3.0 + seg_w + seg_w * 0.22, y + 106.0, seg_w * 0.56, 10.0, "soft", 3.0)
+                bone(sx + 3.0 + seg_w * 2.0 + seg_w * 0.22, y + 106.0, seg_w * 0.56, 10.0, "soft", 3.0)
+                bone(sx, y + 136.0, sw, 32.0, "base", 6.0)
+                # Strategy rows (slim text & pill bones inside subtle outlines, never solid slabs)
+                item_y = y + 180.0
+                item_h = 66.0
+                max_items = min(5, max(1, int((y + body_h - 60.0 - item_y) // (item_h + 6.0))))
+                name_ws = (96.0, 88.0, 104.0, 92.0, 98.0)
+                for idx in range(max_items):
+                    if idx == 0:
+                        card_outline(sx, item_y, sw, item_h, 8.0)
+                    else:
+                        hairline(sx + 4.0, item_y + item_h + 2.0, sw - 8.0, 1.0)
+                    bone(sx + 12.0, item_y + 13.0, name_ws[idx % len(name_ws)], 12.0, "strong" if idx == 0 else "base", 4.0)
+                    bone(sx + sw - 62.0, item_y + 11.0, 50.0, 17.0, "soft", 4.0)
+                    bone(sx + 12.0, item_y + 39.0, 70.0, 10.0, "soft", 3.5)
+                    bone(sx + sw - 68.0, item_y + 36.0, 56.0, 17.0, "base", 4.0)
+                    item_y += item_h + 6.0
+                # Sidebar footer buttons
+                hairline(sx, y + body_h - 54.0, sw, 1.0)
+                half_btn = (sw - 8.0) * 0.5
+                bone(sx, y + body_h - 42.0, half_btn, 32.0, "base", 6.0)
+                bone(sx + half_btn + 8.0, y + body_h - 42.0, half_btn, 32.0, "base", 6.0)
+
+            dx = left + side_w + gap
+            dw = inner_w - side_w - gap
+            # Command bar: strategy title + symbol pill + subtitle + right lifecycle actions
+            bone(dx, y + 4.0, 148.0, 22.0, "strong", 5.0)
+            bone(dx + 160.0, y + 5.0, 68.0, 20.0, "soft", 4.0)
+            bone(dx, y + 34.0, min(260.0, dw * 0.45), 10.0, "soft", 3.5)
+            bone(dx + dw - 216.0, y + 6.0, 74.0, 32.0, "soft", 6.0)
+            bone(dx + dw - 134.0, y + 6.0, 92.0, 32.0, "base", 6.0)
+            bone(dx + dw - 34.0, y + 6.0, 34.0, 32.0, "base", 6.0)
+
+            # 3 equal KPI MetricCards
+            kpi_y = y + 62.0
+            kpi_h = 96.0
+            kpi_gap = 12.0
+            kpi_w = (dw - kpi_gap * 2.0) / 3.0
+            for idx in range(3):
+                kx = dx + idx * (kpi_w + kpi_gap)
+                card_outline(kx, kpi_y, kpi_w, kpi_h, 10.0)
+                bone(kx + 20.0, kpi_y + 18.0, 62.0, 10.0, "soft", 3.5)
+                bone(kx + 20.0, kpi_y + 40.0, min(132.0 if idx == 0 else 86.0, kpi_w - 40.0), 22.0, "strong", 4.5)
+                bone(kx + 20.0, kpi_y + 72.0, min(118.0, kpi_w - 40.0), 10.0, "soft", 3.0)
+
+            # Main tabbed workspace card (7 tabs + sub-toolbar + hairline table)
+            tab_y = kpi_y + kpi_h + 16.0
+            tab_h = max(180.0, y + body_h - tab_y)
+            card_outline(dx, tab_y, dw, tab_h, 10.0)
+            tab_x = dx + 20.0
+            for idx, tw in enumerate((66.0, 56.0, 36.0, 36.0, 56.0, 44.0, 56.0)):
+                if tab_x + tw < dx + dw - 20.0:
+                    bone(tab_x, tab_y + 15.0, tw, 12.0, "strong" if idx == 0 else "soft", 4.0)
+                    tab_x += tw + 24.0
+            hairline(dx + 1.0, tab_y + 42.0, dw - 2.0, 1.0)
+            # Sub-toolbar (inline search + count + right action)
+            bone(dx + 20.0, tab_y + 54.0, min(180.0, dw * 0.25), 30.0, "base", 6.0)
+            bone(dx + 214.0, tab_y + 64.0, 48.0, 10.0, "soft", 3.5)
+            bone(dx + dw - 108.0, tab_y + 54.0, 88.0, 30.0, "base", 6.0)
+            hairline(dx + 1.0, tab_y + 96.0, dw - 2.0, 1.0)
+            # Table header + rows
+            c_weights = (18, 20, 12, 50)
+            c_total = float(sum(c_weights))
+            usable = max(120.0, dw - 40.0)
+            cx = dx + 20.0
+            cols = []
+            for w in c_weights:
+                cw = usable * (w / c_total)
+                cols.append((cx, cw))
+                cx += cw
+            for idx, (col_x, col_w) in enumerate(cols):
+                bone(col_x, tab_y + 109.0, min(58.0, col_w - 16.0), 10.0, "soft", 3.0)
+            hairline(dx + 1.0, tab_y + 130.0, dw - 2.0, 1.0)
+            row_y = tab_y + 138.0
+            max_rows = min(7, max(1, int((tab_y + tab_h - row_y - 8.0) // 42.0)))
+            for r in range(max_rows):
+                ry = row_y + r * 42.0
+                hairline(dx + 16.0, ry + 41.0, dw - 32.0, 1.0)
+                for c_idx, (col_x, col_w) in enumerate(cols):
+                    ratio = (0.58, 0.52, 0.34, 0.72)[c_idx]
+                    bw = max(24.0, (col_w - 20.0) * ratio * (0.85 if r % 2 else 1.0))
+                    bone(col_x, ry + 14.0, bw, 11.0, "base" if c_idx in (0, 2) else "soft", 4.0)
+
+        elif self.mode == "trade":
+            # Full-bleed homepage skeleton below native 54px nav bar (matches ClientLoadingOverlay)
+            rail_w = 312.0 if width >= 920.0 else 0.0
+            market_w = width - rail_w
+            if rail_w:
+                hairline(market_w, 0.0, 1.0, height)
+
+            bottom_h = min(242.0, max(120.0, height * 0.34))
+            markets_h = max(160.0, height - bottom_h)
+
+            # Markets toolbar (62px)
+            bone(28.0, 13.0, 134.0, 36.0, "soft", 8.0)
+            bone(31.0, 16.0, 64.0, 30.0, "strong", 6.0)
+            bone(178.0, 14.0, 34.0, 34.0, "base", 17.0)
+            hairline(0.0, 61.0, market_w, 1.0)
+
+            # Markets rows
+            table_x = 20.0
+            table_w = max(240.0, market_w - 40.0)
+            hairline(table_x, 101.0, table_w, 1.0)
+            row_top = 102.0
+            row_h = 56.0
+            row_count = min(8, max(1, int(max(0.0, markets_h - row_top) // row_h)))
+            for r in range(row_count):
+                ry = row_top + r * row_h
+                hairline(table_x, ry + row_h - 1.0, table_w, 1.0)
+                bone(table_x + 18.0, ry + 21.0, 14.0, 14.0, "soft", 4.0)
+                bone(table_x + 42.0, ry + 14.0, 28.0, 28.0, "base", 14.0)
+                bone(table_x + 80.0, ry + 21.0, 74.0, 13.0, "base", 4.0)
+                bone(table_x + table_w * 0.32, ry + 22.0, 62.0, 12.0, "base", 4.0)
+                bone(table_x + table_w * 0.50, ry + 22.0, 52.0, 12.0, "soft", 4.0)
+                bone(table_x + table_w * 0.72, ry + 17.0, 76.0, 22.0, "soft", 5.0)
+                bone(table_x + table_w - 94.0, ry + 14.0, 76.0, 28.0, "base", 14.0)
+
+            # Bottom positions panel
+            hairline(0.0, markets_h, market_w, 1.0)
+            tab_cursor = 18.0
+            for idx, span in enumerate((52.0, 66.0, 54.0, 54.0, 54.0)):
+                if tab_cursor + span < market_w - 120.0:
+                    bone(tab_cursor, markets_h + 16.0, span, 11.0, "strong" if idx == 0 else "base", 4.0)
+                    tab_cursor += span + 22.0
+            hairline(0.0, markets_h + 43.0, market_w, 1.0)
+            for r in range(min(3, max(1, int(max(0.0, height - markets_h - 60.0) // 48.0)))):
+                ry = markets_h + 54.0 + r * 48.0
+                hairline(0.0, ry + 44.0, market_w, 1.0)
+                bone(18.0, ry + 14.0, 96.0, 12.0, "base", 4.0)
+                bone(market_w * 0.40, ry + 14.0, 68.0, 11.0, "soft", 4.0)
+                bone(market_w - 98.0, ry + 10.0, 80.0, 22.0, "base", 4.0)
+
+            # Right 312px order rail
+            if rail_w:
+                rx = market_w + 19.0
+                rw = rail_w - 38.0
+                bone(rx, 18.0, 36.0, 14.0, "strong", 4.0)
+                bone(rx + 60.0, 18.0, 36.0, 14.0, "base", 4.0)
+                hairline(market_w + 1.0, 49.0, rail_w - 1.0, 1.0)
+                bone(rx, 66.0, rw, 36.0, "soft", 6.0)
+                bone(rx + 3.0, 69.0, (rw - 10.0) * 0.5, 30.0, "strong", 4.0)
+                bone(rx, 114.0, rw, 40.0, "base", 6.0)
+                bone(rx, 166.0, rw, 40.0, "base", 6.0)
+                cta_w = (rw - 8.0) * 0.5
+                bone(rx, 224.0, cta_w, 46.0, "strong", 7.0)
+                bone(rx + cta_w + 8.0, 224.0, cta_w, 46.0, "strong", 7.0)
+
+        elif self.mode == "backtest":
             # Page head: title + 2 outline buttons on right
             bone(left, y + 4.0, 184.0, 22.0, "strong", 5.0)
             bone(right - 224.0, y, 118.0, 34.0, "base", 6.0)
@@ -696,3 +845,40 @@ class WebPageLoadingOverlay(ShimmerSurface):
                     cx += cw
 
         self.paint_sheen(painter, palette, bones)
+
+
+class WebPageLoadingOverlay(PageSkeletonSurface):
+    """Opaque layout-matched skeleton covering Backtest or Data QWebEngineView during boot."""
+
+    def __init__(self, view, mode="backtest"):
+        super().__init__(mode=mode if mode in {"backtest", "data"} else "backtest", parent=view.parentWidget())
+        self.view = view
+        self.setObjectName(f"webPageLoading_{self.mode}")
+        view.installEventFilter(self)
+        if view.parentWidget() is not None:
+            view.parentWidget().installEventFilter(self)
+        self._sync_geometry()
+        self.show()
+        self.raise_()
+
+    def _sync_geometry(self):
+        parent = self.parentWidget()
+        rect = self.view.geometry()
+        if rect.width() <= 100 or rect.height() <= 40:
+            if parent is not None and parent.width() > 0 and parent.height() > 54:
+                rect = QtCore.QRect(0, 54, parent.width(), parent.height() - 54)
+        self.setGeometry(rect)
+
+    def eventFilter(self, watched, event):
+        if watched in (self.view, self.parentWidget()) and event.type() in (
+            QtCore.QEvent.Type.Move,
+            QtCore.QEvent.Type.Resize,
+            QtCore.QEvent.Type.Show,
+        ):
+            self._sync_geometry()
+            if not self.isHidden():
+                self.raise_()
+        return super().eventFilter(watched, event)
+
+    def finish(self):
+        self.hide()
